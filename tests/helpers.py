@@ -72,3 +72,113 @@ def assess(s, known=True, heights=hills, past=()):
 
 def codes(r):
     return [p["code"] for p in r["problems"]]
+
+
+KIT = {
+    "README.md": """# Publish: a flight over the saddle
+
+| Media | Video | Miniatures | Copy |
+|---|---|---|---|
+| YouTube | `videos/flight.mp4` | `miniatures/flight-thumb-1-ridge.jpg` | `youtube-flight.md` |
+
+## Before posting (yours)
+
+1. **The livery.** Fill in `[LIVERY CREDIT]` in `youtube-flight.md`.
+2. Read each subreddit's rules.
+
+## Order
+
+1. The video.
+2. The Short the day after.
+
+## Not verified
+
+- How the thumbnail does in the feed.
+""",
+    "youtube-flight.md": """# YouTube: the flight
+
+- **Video:** `videos/flight.mp4`, 4:10 at 1920×1080.
+- **Thumbnail:** `miniatures/flight-thumb-2-valley.jpg`. Test & compare with the others.
+- **Settings:** category Gaming, not made for kids.
+
+## Titles
+
+| # | Title | Chars |
+|---|---|---|
+| 1 | Over the Saddle | 15 |
+| 2 | **Can a Skyhawk Clear the Seefeld Saddle?** ← recommended | 39 |
+
+## Description
+
+Paste everything between the lines.
+
+---
+
+A Skyhawk looks for the low way out of the Inn valley.
+Livery: [LIVERY CREDIT]
+
+CHAPTERS
+0:00 Take-off
+---
+
+## Tags
+
+```
+msfs 2020, cessna 172, innsbruck
+```
+""",
+    "short-s1-saddle.md": """# Short S1: the saddle
+
+- **Video:** `videos/short-s1-saddle.mp4`, 1080×1920.
+- **Pick: cover 2.**
+
+## YouTube Shorts
+- Title (24 characters): `Can it clear the saddle?`
+- Description:
+  > Line one.
+  > Line two #MSFS2020
+
+## TikTok
+> A caption for TikTok #msfs
+
+## Facebook Reels
+
+Use the Instagram caption.
+""",
+    "social.md": """# Social
+
+### X / Bluesky
+
+**Post 1** (link):
+> Out now. [VIDEO LINK]
+
+> Second post.
+
+### Reddit (r/flightsim, r/MicrosoftFlightSim)
+
+Read each subreddit's rules first.
+
+**Title:** I flew a Skyhawk through the Seefeld saddle
+
+**Body:**
+> The saddle is at 1,200 m.
+>
+> Video: [VIDEO LINK]
+""",
+    "odd.md": "\x00\x01 nothing here | ---\n```\nunclosed",
+}
+
+
+def publish_kit(root):
+    """A publish/ folder as the studio skill lays it out, with a video, a thumbnail pick and Short covers."""
+    folder = os.path.join(root, "publish")
+    for name, text in KIT.items():
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+    for name in ["videos/flight.mp4", "videos/short-s1-saddle.mp4", "miniatures/flight-thumb-1-ridge.jpg", "miniatures/flight-thumb-2-valley.jpg",
+                 "miniatures/short-s1-saddle-cover-1-a.png", "miniatures/short-s1-saddle-cover-2-b.png", "miniatures/card-1200x630.png"]:
+        os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(b"x" * 10)
+    return folder
