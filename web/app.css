@@ -111,7 +111,6 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .body.flight[data-view=list],.body.flight[data-view=map]{grid-template-columns:minmax(0,1fr)}
 .body.flight[data-view=map] .mapcol{position:static}.body.flight[data-view=map] .map{height:max(360px,calc(100dvh - var(--top) - 230px))}
 .mapcol{display:grid;gap:12px;align-content:start}.picked{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:grid;gap:8px;background:var(--bg)}p.picked{padding:10px 12px}
-.livemap{padding:16px 16px 0}.livemap .map{height:min(420px,50vh)}
 .mapbar{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-bottom:1px solid var(--line)}.mapbar select{width:auto}
 .credit{font-size:13px;padding:4px 8px;color:var(--soft)}.credit a{color:inherit}
 .found button{box-shadow:none;font-weight:400;width:100%;justify-content:flex-start;text-align:left;border-color:var(--line);border-radius:0;margin-top:-1px}
