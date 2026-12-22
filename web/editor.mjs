@@ -25,7 +25,39 @@ export class Editor {
     this.revision = this.savedRevision = 0;
     this.dead = false;
     this.poll = setInterval(() => this.lookOutside(), 3000);
+    this.plane = null; // where a pilot flying this run is now, with the track it flew and its time on the plan
+    this.trail = [];
+    this.watchPlane();
     this.assess();
+  }
+
+  /** Every second while a pilot flies this run, every 3 s otherwise. */
+  async watchPlane() {
+    let p = null;
+    if (!document.hidden) {
+      try { const r = await call('GET', `live/${encodeURIComponent(this.run)}`); p = r.flying && Number.isFinite(r.lat) ? r : null; } catch { /* asked again soon */ }
+    }
+    if (this.dead) return;
+    const was = this.plane;
+    if (p) {
+      const last = this.trail.at(-1);
+      if (!last || last[0] !== p.lat || last[1] !== p.lon) this.trail = [...this.trail.slice(-1499), [p.lat, p.lon]];
+      p.planT = this.onPlan(p, was?.planT);
+    } else if (!document.hidden) this.trail = [];
+    this.plane = p;
+    if (p || was) this.changed();
+    this.planeTimer = setTimeout(() => this.watchPlane(), p ? 1000 : 3000);
+  }
+
+  /** The time on the plan nearest to where the aircraft is: going on from the last one, since a route may cross itself. */
+  onPlan(p, after) {
+    const s = this.result?.samples;
+    if (!s?.length) return null;
+    const k = Math.cos((p.lat * Math.PI) / 180), far = (q) => (q.lat - p.lat) ** 2 + ((q.lon - p.lon) * k) ** 2;
+    const near = (list) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const ahead = after == null ? [] : s.filter((q) => q.t >= after - 20 && q.t <= after + 300);
+    const best = near(s), next = ahead.length ? near(ahead) : best;
+    return (far(next) < far(best) * 4 + 1e-6 ? next : best).t; // jumps only when far off the expected part
   }
 
   /** One change. Edits with the same key within a second are one step to undo. */
@@ -172,6 +204,7 @@ export class Editor {
   close() {
     this.dead = true;
     clearInterval(this.poll);
+    clearTimeout(this.planeTimer);
     clearTimeout(this.later);
     clearTimeout(this.timer);
     if (this.revision !== this.savedRevision && this.saved !== 'conflict')

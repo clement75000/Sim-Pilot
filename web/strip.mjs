@@ -101,6 +101,14 @@ export function Strip({ ed, sel, select }) {
           onKeyDown=${(e) => { const d = { ArrowUp: 50, ArrowDown: -50, PageUp: 500, PageDown: -500 }[e.key]; if (d) { e.preventDefault(); setAlt(w, sc.legs[leg].points[n].alt_ft + d); } }}>
           <circle cx=${x} cy=${y} r="20" fill="transparent" /><path d=${`M${x} ${y - 9}l9 9l-9 9l-9-9z`} fill=${sel?.kind === 'leg' && sel.i === +leg && sel.p === +n ? 'var(--mag)' : 'var(--bg)'} stroke="var(--mag)" stroke-width="2.5" />${label}</g>`;
       })}
+      ${ed.plane?.planT != null && (() => { // the aircraft now: its place on the plan, at the height it really flies
+        const p = ed.plane, x = X(p.planT), y = Y(Math.max(scale.lo, Math.min(scale.hi, p.alt_ft ?? 0))), right = x < W - 170;
+        return html`<g class="now" role="img" aria-label=${`The aircraft now, ${ft(Math.round(p.alt_ft ?? 0))} ft`}>
+          <line x1=${x} x2=${x} y1=${TOP - 20} y2="252" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 3" />
+          <circle cx=${x} cy=${y} r="15" fill="var(--bg)" stroke="var(--ink)" stroke-width="2" />
+          <path d="M-13-2h17l7 2-7 2h-17zM-13-2l-3-7h4l6 7zM-4 1l-4 5h3l6-5z" transform=${`translate(${x + 1} ${y + 1}) scale(.8)`} fill="var(--ink)" />
+          <text class="b" x=${right ? x + 8 : x - 8} y=${y + 32} text-anchor=${right ? 'start' : 'end'}>${ft(Math.round(p.alt_ft ?? 0))} ft</text></g>`;
+      })()}
       ${r.legs.map((l) => { const x = X(l.t0), w = Math.max(X(l.t1) - x - 2, 2), name = legName(sc.legs[l.i] ?? l); return html`<g key=${`l${l.i}`} class="leg" onClick=${() => select({ kind: 'leg', i: l.i })}><title>${name}</title>
         <rect x=${x} y="222" width=${w} height="28" fill=${sel?.kind === 'leg' && sel.i === l.i ? 'var(--low)' : 'var(--bg)'} stroke="var(--line)" />${w > name.length * 7.6 + 10 ? html`<text x=${x + 6} y="241">${name}</text>` : w > name.split(',')[0].length * 8 + 8 ? html`<text x=${x + 6} y="241">${name.split(',')[0]}</text>` : ''}</g>`; })}
       ${r.shots.map((s, i) => {

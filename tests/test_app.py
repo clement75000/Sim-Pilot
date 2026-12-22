@@ -316,6 +316,23 @@ class Served(unittest.TestCase):
         self.assertFalse(claude.alive(pid))
         self.assertTrue(self.wait(run)["turns"][-1]["stopped"])
 
+    def test_the_aircraft_shows_live_only_on_its_own_run(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        other = self.ask("POST", "/api/runs", {"name": "y"})[1]["id"]
+        self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False})
+        pilot = os.path.join(self.repo, "out", "media", run, "pilot")
+        os.makedirs(pilot)
+        with open(os.path.join(pilot, "pilot.jsonl"), "w") as f:
+            f.write(json.dumps({"t": 1, "cue": "airborne"}) + "\n")
+            f.write(json.dumps({"t": 2, "phase": "route", "lat": 47.3, "lon": 11.2, "alt_ft": 5000, "hdg": 270, "gs": 100}) + "\n")
+            f.write('{"t": 3, "cue": "wp-Zi')  # being written
+        self.app.claude.flown = lambda: pilot  # the heartbeat file is shared with a real pilot: never touch it here
+        got = self.ask("GET", f"/api/live/{run}")[1]
+        self.assertEqual((got["flying"], got["lat"], got["lon"], got["hdg"], got["phase"]), (True, 47.3, 11.2, 270, "route"))
+        self.assertEqual(self.ask("GET", f"/api/live/{other}")[1], {"flying": False})
+        self.app.claude.flown = lambda: None
+        self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False})
+
     def test_heights_are_fetched_once_and_failures_said(self):
         calls = []
 
