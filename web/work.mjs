@@ -1,7 +1,7 @@
 // Running the skill with buttons: the steps, what Claude is doing, its question, and what it made.
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
-import { ClearPlan, Cleanup, Reset } from './clean.mjs';
+import { ClearPlan, Reset } from './clean.mjs';
 import { Ask } from './ideas.mjs';
 import { refresh, Usual, usedText } from './usage.mjs';
 import { Md } from './md.mjs';
@@ -61,13 +61,13 @@ export function File({ run, f }) {
 const KINDS = [['video', 'Videos', 'video'], ['audio', 'Sound', 'music'], ['image', 'Pictures', 'image'], ['text', 'Texts', 'text']];
 
 /** What the flight made, a fold per kind: the first kind there is opens by itself, the others on a click. */
-export function Files({ run, work, look }) {
-  const files = work?.files ?? [], first = KINDS.find(([k]) => files.some((f) => f.kind === k))?.[0], when = `${work?.turns.length}:${files.length}:${files[0]?.at ?? ''}`;
+export function Files({ work, run, space }) {
+  const files = work?.files ?? [], first = KINDS.find(([k]) => files.some((f) => f.kind === k))?.[0];
   return html`<div class="filesets">${!files.length && html`<p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p>`}${KINDS.map(([k, n, icon]) => {
     const some = files.filter((f) => f.kind === k);
     return some.length > 0 && html`<${Fold} key=${k} name=${n} icon=${icon} open=${k === first} meta=${`${some.length} file${some.length === 1 ? '' : 's'}, ${size(some.reduce((a, f) => a + (f.size || 0), 0))}`}>
       <div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div><//>`;
-  })}<${Cleanup} run=${run} look=${look} when=${when} /></div>`;
+  })}${files.length > 0 && html`<div><button type="button" onClick=${space}><${Icon} name="trash" />Free up space</button></div>`}</div>`;
 }
 
 function Cards({ run, turn, find, send, locked }) {
