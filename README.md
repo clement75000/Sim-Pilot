@@ -16,7 +16,7 @@ Claude Code does the work behind them, with your own account.
 ## Start
 
 You need Windows with the simulator for filming (planning works anywhere), Python 3.10 or later, and
-[Claude Code](https://code.claude.com/docs), signed in once. The `media` plugin of Claude-Skills must be installed, or
+[Claude Code](https://code.claude.com/docs), signed in once: the `claude` command, or else its VS Code extension. The `media` plugin of Claude-Skills must be installed, or
 checked out next to this folder. There is nothing else to install.
 
 On Windows, in PowerShell, from this folder:

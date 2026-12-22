@@ -53,7 +53,11 @@ def main():
         app = server.App(repo, port=o.port)
     except OSError:  # taken, perhaps by another Sim Pilot: any free port will do
         app = server.App(repo)
-    print(f"Runs:  {app.runs.root}\nSkill: {skill.find()}\nOpen:  {app.url}\nCtrl+C stops the app.", flush=True)
+    try:
+        claude = app.claude.program()[-1]
+    except store.Refused:
+        claude = "not found. You can plan by hand, but ideas and the steps need it: https://code.claude.com/docs"
+    print(f"Runs:  {app.runs.root}\nSkill: {skill.find()}\nClaude Code: {claude}\nOpen:  {app.url}\nCtrl+C stops the app.", flush=True)
     if not o.no_open:
         webbrowser.open(app.url)
     try:

@@ -39,10 +39,6 @@ if (-not $python) {
     Stop-WithMessage 'Sim Pilot needs Python 3.10 or later. Get it from https://www.python.org/downloads/, then run this again.'
 }
 
-if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
-    Write-Host 'Claude Code was not found. You can plan by hand, but ideas and the steps need it: https://code.claude.com/docs' -ForegroundColor Yellow
-}
-
 # Ask for the repository only when none was given and none is remembered.
 if (-not $Repo) {
     $data = if ($env:SIM_PILOT_DATA) { $env:SIM_PILOT_DATA } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'sim-pilot' } else { Join-Path $HOME '.local/share/sim-pilot' }

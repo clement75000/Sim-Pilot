@@ -4,6 +4,7 @@ request, and Claude's answer comes back as text, progress and at most one questi
 Claude Code runs as its own process and writes to a file, so it goes on when the app is closed and
 is found again afterwards. One request at a time: there is one simulator.
 """
+import glob
 import hashlib
 import json
 import os
@@ -98,13 +99,23 @@ def activity(block):
             "Agent": "Gives part of the work to a helper"}.get(name)
 
 
+def from_editor(home=None):
+    """The copy inside the Claude Code extension of VS Code or an editor like it, the newest first. It shares the sign-in."""
+    name, found = "claude.exe" if os.name == "nt" else "claude", []
+    for editor in (".vscode", ".vscode-insiders", ".cursor", ".windsurf"):
+        folder = os.path.join(home or os.path.expanduser("~"), editor, "extensions", "anthropic.claude-code-*")
+        found += [p for p in glob.glob(os.path.join(folder, "**", name), recursive=True) if os.path.isfile(p) and os.access(p, os.X_OK)]
+    version = lambda p: [int(n) for n in re.search(r"anthropic\.claude-code-([\d.]*)", p).group(1).split(".") if n]
+    return max(found, key=version, default=None)
+
+
 def program(command=None):
     """How to start Claude Code. npm's launcher on Windows is a batch file, which would mangle quotes: the program behind it is used."""
     if command:
         return list(command)
-    found = shutil.which("claude")
+    found = shutil.which("claude") or from_editor()
     if not found:
-        raise Refused(503, "Claude Code was not found on this computer. Install it, sign in once by running claude, then try again.")
+        raise Refused(503, "Claude Code was not found on this computer. Install it, or its VS Code extension, sign in, then try again.")
     if found.lower().endswith((".cmd", ".bat", ".ps1")):
         package = os.path.join(os.path.dirname(found), "node_modules", "@anthropic-ai", "claude-code")
         for path, start in ((os.path.join(package, "bin", "claude.exe"), []), (os.path.join(package, "cli.js"), [shutil.which("node") or "node"])):
