@@ -8,6 +8,8 @@ import { Files, useWork, waiting, Work } from './work.mjs';
 import { tabOf, title } from './words.mjs';
 
 const STATES = { planned: 'Planned', footage: 'Has footage', filmed: 'Filmed' };
+const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const when = (id) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(id); return m ? DAY.format(new Date(+m[1], m[2] - 1, +m[3])) : ''; };
 const open = (id) => { location.hash = `#/${encodeURIComponent(id)}`; };
 
 function Runs() {
@@ -18,17 +20,23 @@ function Runs() {
   const create = async (e) => { e.preventDefault(); try { open((await call('POST', 'runs', { name, copy: copy?.id })).id); } catch (x) { setWhy(x.message); } };
   const ideas = useIdeas('', null);
   const make = async (concept) => { setBusy(true); try { open((await call('POST', 'runs', { invent: true, concept })).id); } catch (x) { setWhy(x.message); } setBusy(false); };
-  return html`<div class="runs"><header><form class="idea stack" onSubmit=${(e) => { e.preventDefault(); ideas.ask('concepts', idea); }}><h1>What shall we film next?</h1>
-        <label class="f"><span>A place, an aircraft or an idea. Leave it empty for a surprise.</span><textarea value=${idea} placeholder="A Skyhawk escapes the Inn valley before a storm closes it" onInput=${(e) => setIdea(e.target.value)} /></label>
-        <div class="row"><button class="go" disabled=${ideas.busy}>Show me three flights</button><${Usual} step="concepts" /></div></form>
-      <div class="stack side"><${Meter} /><form class="new" onSubmit=${create}><label class="f"><span>${copy ? `Copy of ${title(copy.slug)}` : 'Or plan it yourself'}</span><input ref=${field} value=${name} placeholder="Name of the flight" onInput=${(e) => setName(e.target.value)} /></label>
-        <button class="go" disabled=${!name.trim()}>${copy ? 'Create the copy' : 'Start blank'}</button>${copy && html`<button type="button" onClick=${() => setCopy(null)}>Cancel</button>`}</form></div></header>
-    ${ideas.why && html`<p class="bad" role="alert" style=${{ padding: '12px 16px' }}>${ideas.why}</p>`}<${Concepts} ideas=${ideas} choose=${make} busy=${busy} />
-    <main>${why && html`<p class="bad" role="alert" style=${{ padding: '12px 0' }}>${why}</p>`}
-      ${data && !data.runs.length && html`<div class="empty"><h2>No flights yet</h2><p>Each one is saved in ${data.folder}, where the sim-pilot skill in Claude Code finds it too.</p></div>`}
-      ${data?.runs.map((r) => html`<article class="run" key=${r.id}><div><h2>${r.error ? title(r.slug) : html`<a href=${`#/${encodeURIComponent(r.id)}`}>${title(r.slug)}</a>`}</h2><p class=${r.error ? 'bad small' : 'small soft'}>${r.error ?? (r.question || 'No story yet')}</p></div>
-        <div class="where small">${r.place}${r.place && r.aircraft && html`<br />`}${r.aircraft}</div><span class="small">${STATES[r.state] ?? ''}</span>
-        ${!r.error && html`<button onClick=${() => { setCopy(r); setName(''); field.current.focus(); scrollTo(0, 0); }}>Copy</button>`}</article>`)}</main></div>`;
+  return html`<div class="runs"><header class="appbar"><span class="brand"><img src="icon.svg" alt="" width="24" height="24" />Sim Pilot</span><${Meter} /></header>
+    <div class="page">
+      <section class="hero"><form class="panel compose stack" onSubmit=${(e) => { e.preventDefault(); ideas.ask('concepts', idea); }}><h1>What shall we film next?</h1>
+          <label class="f"><span>A place, an aircraft or an idea. Leave it empty for a surprise.</span><textarea value=${idea} placeholder="A Skyhawk escapes the Inn valley before a storm closes it" onInput=${(e) => setIdea(e.target.value)} /></label>
+          <div class="row"><button class="go" disabled=${ideas.busy}>Show me three flights</button><${Usual} step="concepts" /></div></form>
+        <form class="panel new stack" onSubmit=${create}><h2>${copy ? `Copy ${title(copy.slug)}` : 'Or plan it yourself'}</h2><div class="inline"><label class="f"><span>Name of the flight</span><input ref=${field} value=${name} placeholder="Evening circuit" onInput=${(e) => setName(e.target.value)} /></label>
+          <button class="go" disabled=${!name.trim()}>${copy ? 'Create the copy' : 'Start blank'}</button></div>${copy && html`<button type="button" class="quiet" onClick=${() => setCopy(null)}>Cancel the copy</button>`}<p class="small soft">${copy ? 'A new flight with the same route, shots and story, to change as you like.' : 'An empty timeline to plan by hand. Ideas from Claude stay one click away.'}</p></form></section>
+      ${ideas.why && html`<p class="bad" role="alert">${ideas.why}</p>`}<${Concepts} ideas=${ideas} choose=${make} busy=${busy} />
+      <main class="stack"><div class="row"><h2>Your flights</h2>${data?.runs.length > 0 && html`<span class="count">${data.runs.length}</span>`}</div>
+        ${why && html`<p class="bad" role="alert">${why}</p>`}
+        ${!data && !why && html`<p class="soft">Loading the flights</p>`}
+        ${data && !data.runs.length && html`<div class="panel empty"><h3>No flights yet</h3><p class="soft">Describe one above and Claude offers three, or start a blank one and plan it yourself. Each flight is saved in</p><code>${data.folder}</code><p class="soft">where the sim-pilot skill in Claude Code finds it too.</p></div>`}
+        ${data?.runs.length > 0 && html`<ul class="panel list">${data.runs.map((r) => html`<li class="run" key=${r.id}>
+          <div class="what"><h3>${r.error ? title(r.slug) : html`<a href=${`#/${encodeURIComponent(r.id)}`}>${title(r.slug)}</a>`}</h3><p class=${r.error ? 'bad small' : 'small soft'}>${r.error ?? (r.question || 'No story yet')}</p></div>
+          <div class="where small">${r.place && html`<span>${r.place}</span>`}${r.aircraft && html`<span class="soft">${r.aircraft}</span>`}</div>
+          <div class="when small">${STATES[r.state] && html`<span class="badge" data-state=${r.state}>${STATES[r.state]}</span>`}<span class="soft">${when(r.id)}</span></div>
+          ${!r.error && html`<button class="copy" aria-label=${`Copy ${title(r.slug)}`} onClick=${() => { setCopy(r); setName(''); field.current.focus(); scrollTo(0, 0); }}>Copy</button>`}</li>`)}</ul>`}</main></div></div>`;
 }
 
 const TABS = [['work', 'Make it'], ['story', 'Story'], ['scene', 'Scene'], ['flight', 'Flight'], ['shots', 'Shots'], ['files', 'Files']];

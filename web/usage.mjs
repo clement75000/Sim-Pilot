@@ -16,6 +16,8 @@ const NAMES = {
   invent: 'Invent', film: 'Film', review: 'Review', cut: 'Cut', music: 'Music', finish: 'Finish', ask: 'Requests in your words',
   concepts: 'Flight concepts', story: 'Story ideas', sharpen: 'Sharper story', scene: 'Light and weather', route: 'Route ideas', shots: 'Shot plans', shot: 'Ideas for a shot', fix: 'Fixes', critic: 'Critic',
 };
+/** claude-opus-5-5 → Opus 5.5; anything else as it is. */
+const modelName = (id) => { const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id); return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id; };
 export const MODEL_NAMES = { '': 'Claude Code default', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 const all = (t) => t.in + t.out + t.read + t.write;
 export const money = (n) => (n > 0 && n < 0.01 ? 'under $0.01' : `$${n.toFixed(2)}`);
@@ -54,27 +56,30 @@ export function Usage() {
   const group = (key) => Object.entries(Object.groupBy(d.rows, key)).map(([k, rows]) => [k, sum(rows)]).sort((a, b) => b[1].cost - a[1].cost);
   const models = {};
   for (const r of d.rows) for (const [m, v] of Object.entries(r.models)) { const x = (models[m] ??= { n: 0, cost: 0, tokens: { in: 0, out: 0, read: 0, write: 0 } }); x.n++; x.cost += v.cost; for (const k in x.tokens) x.tokens[k] += v[k]; }
-  const table = (name, rows, label) => rows.length > 0 && html`<section><h2>${name}</h2><div class="scroll"><table><thead><tr><th></th><th>Requests</th><th>Cost</th><th>New input</th><th>From cache</th><th>Output</th></tr></thead>
-    <tbody>${rows.map(([k, s]) => html`<tr><th scope="row">${label(k)}</th><td>${s.n}</td><td>${s.known === false ? 'not known' : money(s.cost)}</td><td>${tokens(s.tokens.in + s.tokens.write)}</td><td>${tokens(s.tokens.read)}</td><td>${tokens(s.tokens.out)}</td></tr>`)}</tbody></table></div></section>`;
+  const table = (name, rows, label) => rows.length > 0 && html`<section class="panel tablecard"><h2>${name}</h2><div class="scroll" tabindex="0" role="region" aria-label=${name}><table><thead><tr><th></th><th>Requests</th><th>Cost</th><th>New input</th><th>From cache</th><th>Output</th></tr></thead>
+    <tbody>${rows.map(([k, s]) => html`<tr><th scope="row">${label(k)}</th><td>${s.n}</td><td><b>${s.known === false ? 'not known' : money(s.cost)}</b></td><td>${tokens(s.tokens.in + s.tokens.write)}</td><td>${tokens(s.tokens.read)}</td><td>${tokens(s.tokens.out)}</td></tr>`)}</tbody></table></div></section>`;
   const limits = current(d), extra = limits.some((l) => l.extra), open = d.rows.filter((r) => r.cost === null).length;
   const picks = (k) => html`<select value=${d.prefs[k]} onChange=${(e) => save({ [k]: e.target.value })}>${d.models.map((m) => html`<option value=${m} selected=${m === d.prefs[k]}>${MODEL_NAMES[m]}</option>`)}</select>`;
-  return html`<div><header class="top"><a class="button" href="#/">Flights</a><h1>Usage</h1></header><div class="usage">
+  const ask = (k) => html`<div class="stack"><h3>${k === 'quick' ? 'Ideas' : 'Steps'}</h3><p class="small soft">${k === 'quick' ? 'Small requests: concepts, stories, routes, shots, fixes, critic.' : 'The skill at work: it invents, films, reviews, cuts and scores.'}</p>
+    <label class="f"><span>Model</span>${picks(k)}</label>
+    <${Num} label="Most one may cost, $" value=${d.prefs[k === 'quick' ? 'quick_cap' : 'cap'] ?? undefined} min=${0.05} max=${1000} step=${k === 'quick' ? '0.05' : '0.5'} empty placeholder="no limit" set=${(v) => save({ [k === 'quick' ? 'quick_cap' : 'cap']: v ?? null })} />
+    ${k === 'model' && html`<p class="small soft">Applies to Invent, Cut and Music. Filming, reviewing and finishing are never cut off, because the aircraft could be flying.</p>`}</div>`;
+  return html`<div class="sheet"><header class="top"><a class="button" href="#/">Flights</a><h1>Usage</h1></header><div class="page usage">
     ${why && html`<p class="bad" role="alert">${why}</p>`}
-    <section class="totals">${[['Today', day], ['Last 7 days', week], ['Everything', 0]].map(([n, from]) => { const s = sum(d.rows.filter((r) => r.at >= from)); return html`<div><h2>${n}</h2><p class="big">${money(s.cost)}</p><p class="small soft">${tokens(all(s.tokens))} tokens in ${s.n} request${s.n === 1 ? '' : 's'}</p></div>`; })}</section>
-    <p class="small soft">Costs are Claude Code's own estimate at API prices, not a bill. With a Claude subscription, requests count against your plan's limits instead. With an API key, this is about what you pay.${open > 0 && ` ${open} request${open === 1 ? '' : 's'} still running or stopped early: only tokens are known for ${open === 1 ? 'it' : 'them'}.`}</p>
-    <section class="stack"><h2>Your plan's limits</h2>
+    <section class="totals" aria-label="Spent">${[['Today', day], ['Last 7 days', week], ['Everything', 0]].map(([n, from]) => { const s = sum(d.rows.filter((r) => r.at >= from)); return html`<div class="panel stat"><h2>${n}</h2><p class="big">${money(s.cost)}</p><p class="small soft">${tokens(all(s.tokens))} tokens in ${s.n} request${s.n === 1 ? '' : 's'}</p></div>`; })}</section>
+    <p class="small soft note">Costs are Claude Code's own estimate at API prices, not a bill. With a Claude subscription, requests count against your plan's limits instead. With an API key, this is about what you pay.${open > 0 && ` ${open} request${open === 1 ? '' : 's'} still running or stopped early: only tokens are known for ${open === 1 ? 'it' : 'them'}.`}</p>
+    <div class="pair">
+    <section class="panel stack"><h2>Your plan's limits</h2>
       ${extra && html`<p class="bad"><b>You are on extra usage now, which is billed on top of your plan.</b></p>`}
-      ${!limits.length ? html`<p class="soft">Known after the next request. Claude Code reports them for subscriptions only.</p>` : limits.map((l) => { const p = share(l); return html`<div class="limit"><div class="row"><h3>${LIMITS[l.kind] ?? title(l.kind)}</h3><span class=${`small push ${l.status === 'rejected' ? 'bad' : 'soft'}`}>${l.status === 'rejected' ? 'Reached' : p === null ? 'Not near the limit' : `${p}% used`}${l.resets ? `, starts again ${when(l.resets)}` : ''}</span></div>
-        ${p !== null && html`<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label=${`${p}% used`}><rect width="100" height="4" fill="var(--line)" /><rect width=${Math.min(100, p)} height="4" fill=${p >= 90 ? 'var(--bad)' : 'var(--ink)'} /></svg>`}</div>`; })}
+      ${!limits.length ? html`<p class="soft">Known after the next request. Claude Code reports them for subscriptions only.</p>` : limits.map((l) => { const p = share(l); return html`<div class="limit"><div class="head"><h3>${LIMITS[l.kind] ?? title(l.kind)}</h3><span class=${`small ${l.status === 'rejected' ? 'bad' : 'soft'}`}>${l.status === 'rejected' ? 'Reached' : p === null ? 'Not near the limit' : html`<b class=${p >= 90 ? 'bad' : ''}>${p}% used</b>`}${l.resets ? `, starts again ${when(l.resets)}` : ''}</span></div>
+        ${p !== null && html`<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label=${`${p}% used`}><rect width="100" height="4" rx="2" fill="var(--line)" /><rect width=${Math.min(100, p)} height="4" rx="2" fill=${p >= 90 ? 'var(--bad)' : 'var(--mag)'} /></svg>`}</div>`; })}
       ${limits.length > 0 && html`<p class="small soft">As of ${when(Math.max(...limits.map((l) => l.at)))}. Use outside this app counts too, and shows after the next request here.</p>`}</section>
-    <section class="stack"><h2>Spend less, or more</h2><div class="grid2 choices">
-      <div class="stack"><h3>Ideas</h3><p class="small soft">Small requests: concepts, stories, routes, shots, fixes, critic.</p><label class="f"><span>Model</span>${picks('quick')}</label>
-        <${Num} label="Most one may cost, $" value=${d.prefs.quick_cap ?? undefined} min=${0.05} max=${1000} step="0.05" empty placeholder="no limit" set=${(v) => save({ quick_cap: v ?? null })} /></div>
-      <div class="stack"><h3>Steps</h3><p class="small soft">The skill at work: it invents, films, reviews, cuts and scores.</p><label class="f"><span>Model</span>${picks('model')}</label>
-        <${Num} label="Most one may cost, $" value=${d.prefs.cap ?? undefined} min=${0.05} max=${1000} step="0.5" empty placeholder="no limit" set=${(v) => save({ cap: v ?? null })} />
-        <p class="small soft">Applies to Invent, Cut and Music. Filming, reviewing and finishing are never cut off, because the aircraft could be flying.</p></div></div></section>
+    <section class="panel stack"><h2>Spend less, or more</h2><div class="grid2 choices">${ask('quick')}${ask('model')}</div></section>
+    </div>
     ${table('By step', group((r) => r.step), (k) => NAMES[k] ?? k)}
-    ${table('By flight', group((r) => r.run), (k) => (k ? html`<a href=${`#/${encodeURIComponent(k)}`}>${title(k.replace(/^\d{4}-\d\d-\d\d-/, ''))}</a>` : 'Before a flight was chosen'))}
-    ${table('By model', Object.entries(models).sort((a, b) => b[1].cost - a[1].cost), (k) => k)}
+    <div class="pair">
+    ${table('By flight', group((r) => r.run || ''), (k) => (k ? html`<a href=${`#/${encodeURIComponent(k)}`}>${title(k.replace(/^\d{4}-\d\d-\d\d-/, ''))}</a>` : 'Before a flight was chosen'))}
+    ${table('By model', Object.entries(models).sort((a, b) => b[1].cost - a[1].cost), modelName)}
+    </div>
   </div></div>`;
 }
