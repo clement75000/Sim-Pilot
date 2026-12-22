@@ -47,6 +47,24 @@ python app.py --repo <the repository you use the skill in>
 - **Stop** tells the pilot to hand the aircraft back before Claude Code is ended. Closing the app stops nothing: open it
   again and the work is still there.
 
+## Publish
+
+The **Publish** tab holds only what gets posted, from the `publish/` folder that the Cut step writes. Everything Claude
+made along the way stays under **Work files**.
+
+- **One card per piece**: the YouTube video, each Short, the Reddit post, then the other posts. Each card has the
+  video and the thumbnails to download, and on the computer **Show in folder**, to drag a file into an upload page.
+- **Every text to paste**, with its own Copy key and its length against the platform's limit. That covers the
+  10 titles (the recommended one first), the description and the tags. A Short has a title, a description and a
+  caption for each of TikTok, Reels and Facebook. Reddit has a title, and a body in Markdown.
+- **Fill in once.** A placeholder such as `[FLIGHTSIM.TO LINK]` is typed once, kept for later flights too, and put
+  into every text you copy.
+- **Read the file** opens any copy file in the app, formatted. The whole file, each section and each block to paste
+  have their own Copy key.
+- **Posted on…** keeps a tick, the date and an optional link for each place a piece is posted to.
+
+The app never changes the copy files, and it uploads nothing: you post.
+
 ## Free up space, start again
 
 - **Files, Free up space** deletes what a flight made, by kind: temporary files, edit working files, checks, logs, raw
