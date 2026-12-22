@@ -92,8 +92,8 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .shotlist button[aria-current=true]{border-left-color:var(--mag);font-weight:700}
 .shotlist .when{display:flex;align-items:baseline;gap:6px;white-space:nowrap}.shotlist .why{grid-column:1/-1;font-weight:400}
 .st{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;font-size:13px;line-height:1;font-weight:700;border:1.5px solid transparent;align-self:center}
-.st.ok{background:var(--goodsoft);color:var(--good);border-color:var(--good)}.st.fix{background:var(--bad);color:var(--bg)}
-.st.skip{color:var(--bad);border-color:var(--bad);border-style:dashed}.st.maybe{color:var(--soft);border-color:var(--soft);border-style:dashed}
+.st.ok{color:var(--soft);border-color:var(--soft)}.st.filmed{background:var(--goodsoft);color:var(--good);border-color:var(--good)}.st.fix{background:var(--bad);color:var(--bg)}
+.st.skip{color:var(--bad);border-color:var(--bad);border-style:dashed}.st.maybe{color:var(--soft);border-color:var(--soft);border-style:dashed}.st.next{color:var(--mag);border-color:var(--mag);font-size:9px}.st.come{border-color:var(--soft);border-style:dashed}
 .tally{display:flex;flex-wrap:wrap;gap:6px 16px}.tally>span{display:inline-flex;align-items:center;gap:6px}
 .shotnote{border:1px solid var(--bad);border-radius:var(--r);padding:10px 12px}.shotnote.maybe{border-color:var(--line)}
 .shotnote p{display:flex;align-items:center;gap:8px}.shotnote ul{list-style:disc;padding-left:22px;margin-top:4px;font-size:14px}

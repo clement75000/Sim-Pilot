@@ -381,7 +381,7 @@ class Served(unittest.TestCase):
     def test_the_aircraft_shows_live_only_on_its_own_run(self):
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
         other = self.ask("POST", "/api/runs", {"name": "y"})[1]["id"]
-        self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False})
+        self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False, "film": None})
         pilot = os.path.join(self.repo, "out", "media", run, "pilot")
         os.makedirs(pilot)
         with open(os.path.join(pilot, "pilot.jsonl"), "w") as f:
@@ -391,9 +391,41 @@ class Served(unittest.TestCase):
         self.app.claude.flown = lambda: pilot  # the heartbeat file is shared with a real pilot: never touch it here
         got = self.ask("GET", f"/api/live/{run}")[1]
         self.assertEqual((got["flying"], got["lat"], got["lon"], got["hdg"], got["phase"]), (True, 47.3, 11.2, 270, "route"))
-        self.assertEqual(self.ask("GET", f"/api/live/{other}")[1], {"flying": False})
+        self.assertEqual(self.ask("GET", f"/api/live/{other}")[1], {"flying": False, "film": None})
         self.app.claude.flown = lambda: None
-        self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False})
+        self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False, "film": None})
+
+    def test_the_shot_list_follows_the_latest_recording(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        root = os.path.join(self.repo, "out", "media", run)
+        logs, pilot = os.path.join(root, "logs"), os.path.join(root, "pilot")
+        os.makedirs(logs)
+        os.makedirs(pilot)
+        for name in ("film", "film2"):
+            with open(os.path.join(root, f"{name}.json"), "w") as f:
+                json.dump({"name": name, "pilot": f"out/media/{run}/pilot", "shots": []}, f)
+        with open(os.path.join(logs, "film.shots.jsonl"), "w") as f:
+            for n in ("a", "b", "c"):
+                f.write(json.dumps({"name": n, "take": "t", "t0": 1, "t1": 2, "reason": "finished"}) + "\n")
+        film = lambda: self.ask("GET", f"/api/live/{run}")[1]["film"]
+        self.assertEqual((film()["name"], film()["now"], set(film()["shots"])), ("film", False, {"a", "b", "c"}))
+        later = time.time() + 5
+        with open(os.path.join(logs, "film2.shots.jsonl"), "w") as f:  # a new recording opens its own log before its first shot
+            pass
+        os.utime(os.path.join(logs, "film2.shots.jsonl"), (later, later))
+        self.app.claude.flown = lambda: pilot  # the heartbeat file is shared with a real pilot: never touch it here
+        self.assertEqual(film(), {"name": "film2", "now": True, "shots": {}})
+        with open(os.path.join(logs, "film2.shots.jsonl"), "w") as f:
+            f.write(json.dumps({"name": "a", "reason": "finished", "t0": 3, "t1": 9, "steady": 1.0}) + "\n")
+            f.write(json.dumps({"name": "b", "reason": "skipped"}) + "\n")
+            f.write(json.dumps({"name": "a", "reason": "finished", "t0": 4, "t1": 8}) + "\n")  # the same log, used again
+            f.write('{"name": "b", "rea')  # being written
+        os.utime(os.path.join(logs, "film2.shots.jsonl"), (later, later))
+        self.assertEqual(film()["shots"], {"a": {"reason": "finished", "t0": 4, "t1": 8, "steady": None}})
+        self.app.claude.flown = lambda: os.path.join(root, "rehearsal")  # a rehearsal films nothing
+        self.assertFalse(film()["now"])
+        self.app.claude.flown = lambda: None
+        self.assertFalse(film()["now"])
 
     def test_heights_are_fetched_once_and_failures_said(self):
         calls = []

@@ -248,10 +248,56 @@ class App:
         return done
 
     def live(self, run):
-        """Where this run's aircraft is now, from the last line its pilot wrote; None when no pilot flies it."""
+        """Where this run's aircraft is now, from the last line its pilot wrote, and what its latest recording filmed."""
         folder, root = self.claude.flown(), self.runs.folder(run)
         try:
-            if not folder or os.path.commonpath([os.path.abspath(folder), root]) != root:
+            mine = bool(folder) and os.path.commonpath([os.path.abspath(folder), root]) == root
+        except ValueError:  # another drive
+            mine = False
+        return {**self.aircraft(folder if mine else None), "film": self.filming(root, folder if mine else None)}
+
+    def filming(self, root, flown):
+        """The latest recording of a run, from the recorder's log of it: each recording has its own
+        (logs/<shot list>.shots.jsonl), opened before the first shot, so the newest is the one going on.
+        A log used again for a new recording starts again at a shot it already has: only the last one counts.
+        It is being filmed now when the pilot that shot list follows is flying."""
+        try:
+            logs = [e for e in os.scandir(os.path.join(root, "logs")) if e.name.endswith(".shots.jsonl") and e.is_file()]
+        except OSError:
+            return None
+        if not logs:
+            return None
+        newest = max(logs, key=lambda e: e.stat().st_mtime)
+        name, shots = newest.name[:-len(".shots.jsonl")], {}
+        try:
+            with open(newest.path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return None
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue  # being written
+            if not isinstance(r, dict) or not isinstance(r.get("name"), str):
+                continue
+            if r["name"] in shots:
+                shots = {}
+            shots[r["name"]] = {k: r.get(k) for k in ("reason", "t0", "t1", "steady")}
+        now = False
+        if flown:
+            try:
+                with open(os.path.join(root, f"{name}.json"), encoding="utf-8") as f:
+                    pilot = json.load(f).get("pilot")
+            except (OSError, ValueError, AttributeError):
+                pilot = None
+            follows = os.path.join(self.runs.repo, pilot) if isinstance(pilot, str) else None
+            now = follows is None or os.path.normcase(os.path.abspath(follows)) == os.path.normcase(os.path.abspath(flown))
+        return {"name": name, "now": now, "shots": shots}
+
+    def aircraft(self, folder):
+        try:
+            if not folder:
                 return {"flying": False}
             with open(os.path.join(folder, "pilot.jsonl"), "rb") as f:
                 f.seek(max(0, f.seek(0, os.SEEK_END) - 8192))
