@@ -282,6 +282,12 @@ def report(app):
         for k, info in claude.read_log(path)["limits"].items():
             limits[k] = {"kind": k, "status": info.get("status"), "resets": info.get("resetsAt"), "used": info.get("utilization"),
                          "extra": bool(info.get("isUsingOverage") or info.get("overageInUse")), "at": at}
+            # Newer Claude Code reports every window of the plan in each event, with how full it is.
+            windows = info.get("unifiedWindows") if isinstance(info.get("unifiedWindows"), dict) else {}
+            for w, v in windows.items():
+                if isinstance(v, dict):
+                    limits[w] = {**limits.get(w, {"extra": False}), "kind": w, "status": v.get("status"), "resets": v.get("resetsAt"),
+                                 "used": v.get("utilization"), "at": at}
     rows.sort(key=lambda r: -r["at"])
     usual = {}
     for r in rows:

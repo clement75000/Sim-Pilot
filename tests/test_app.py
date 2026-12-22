@@ -248,7 +248,7 @@ class Served(unittest.TestCase):
         u = self.ask("GET", "/api/usage")[1]
         self.assertEqual([round(r["cost"], 4) for r in u["rows"]], [0.25, 0.25])
         self.assertEqual(u["rows"][0]["tokens"], {"in": 10, "out": 100, "read": 1000, "write": 50})
-        self.assertEqual(u["limits"][0]["used"], 0.42)
+        self.assertEqual({l["kind"]: l["used"] for l in u["limits"]}, {"five_hour": 0.42, "seven_day": 0.21})
         self.assertEqual(u["usual"], {"ask": 0.25})
         self.assertEqual(self.ask("PUT", "/api/usage", {"model": "opus", "cap": 5})[1]["prefs"]["cap"], 5)
         self.assertEqual(self.ask("PUT", "/api/usage", {"cap": "lots"})[0], 422)
