@@ -1,6 +1,7 @@
 // Running the skill with buttons: the steps, what Claude is doing, its question, and what it made.
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
+import { ClearPlan, Cleanup, Reset } from './clean.mjs';
 import { Ask } from './ideas.mjs';
 import { refresh, Usual, usedText } from './usage.mjs';
 import { Md } from './md.mjs';
@@ -57,13 +58,12 @@ export function File({ run, f }) {
     <figcaption>${f.kind === 'text' ? html`<a href=${src} target="_blank" rel="noopener"><${Icon} name="open" />${f.path}</a>` : f.path} <span class="soft">${size(f.size)}</span></figcaption></figure>`;
 }
 
-export function Files({ run, work }) {
-  const files = work?.files ?? [];
-  if (!files.length) return html`<div class="body"><p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p></div>`;
-  return html`<div class="filesets">${[['video', 'Videos', 'video'], ['audio', 'Sound', 'music'], ['image', 'Pictures', 'image'], ['text', 'Texts', 'text']].map(([k, n, icon]) => {
+export function Files({ run, work, look }) {
+  const files = work?.files ?? [], when = `${work?.turns.length}:${files.length}:${files[0]?.at ?? ''}`;
+  return html`<div class="filesets">${!files.length && html`<p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p>`}${[['video', 'Videos', 'video'], ['audio', 'Sound', 'music'], ['image', 'Pictures', 'image'], ['text', 'Texts', 'text']].map(([k, n, icon]) => {
     const some = files.filter((f) => f.kind === k);
     return some.length > 0 && html`<section><${Head} icon=${icon}>${n}<//><div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div></section>`;
-  })}</div>`;
+  })}<${Cleanup} run=${run} look=${look} when=${when} /></div>`;
 }
 
 function Cards({ run, turn, find, send, locked }) {
@@ -116,6 +116,8 @@ export function Work({ run, work, look, flush, ideas, ed }) {
     </div>
     <div class="stack">${ed.scenario.legs.length > 0 && html`<div class="stack"><${Head} icon="eye">Before you film<//><p class="small soft">A demanding viewer looks for what would make people leave, and proposes the repair.</p><${Ask} ideas=${ideas} kind="critic">Ask a critic<//></div>`}<${Head} icon="flights">The steps of a flight<//><ol class="steps">${STEPS.map(([k, n, what, go]) => html`<li key=${k} data-next=${k === next}><div><h3 class="ih"><${Icon} name=${STEP_ICONS[k]} /><span>${n}</span>${work.done.includes(k) && html`<span class="small good withicon"><${Icon} name="done" />done</span>`}</h3><p class="small soft">${what}</p><${Usual} step=${k} /></div>
         <button class=${k === next && !last?.question ? 'go' : ''} disabled=${locked} onClick=${() => send(k, k === 'invent' ? say : '')}><${Icon} name=${work.done.includes(k) ? 'again' : STEP_ICONS[k]} />${work.done.includes(k) ? 'Do it again' : go}</button></li>`)}</ol>
+      <${ClearPlan} ed=${ed} busy=${!!work.turns.at(-1)?.busy} />
+      <${Reset} run=${run} ed=${ed} flush=${flush} look=${look} work=${work} />
       <details><summary class="withicon"><${Icon} name="allow" />What Claude may do by itself</summary><p class="small" style=${{ paddingTop: '6px' }}>It works under your own Claude Code account, in your repository. It may read and change files there, search the web, and run Python, Node and ffmpeg, which is how the skill flies, films and edits. For any other command it stops, and you decide here. It never uploads or posts anything: the skill forbids it.</p></details></div></div>`;
 }
 

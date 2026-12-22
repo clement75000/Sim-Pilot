@@ -316,6 +316,68 @@ class Served(unittest.TestCase):
         self.assertFalse(claude.alive(pid))
         self.assertTrue(self.wait(run)["turns"][-1]["stopped"])
 
+    def put_files(self, run, names):
+        root = os.path.join(self.repo, "out", "media", run)
+        for n in names:
+            os.makedirs(os.path.dirname(os.path.join(root, n)), exist_ok=True)
+            with open(os.path.join(root, n), "wb") as f:
+                f.write(b"x" * 10)
+        return root
+
+    def test_delete_what_a_flight_made(self):
+        self.app.claude.flown = lambda: None  # the heartbeat file is shared with a real pilot: never touch it here
+        run = self.ask("POST", "/api/runs", {"invent": True, "idea": "x"})[1]["id"]
+        self.wait(run)
+        root = self.put_files(run, ["raw/film.mkv", "raw/film.mp4.part", "segments/a.mp4", "edit/list.txt", "checks/screen-0.jpg", "pilot/pilot.jsonl",
+                                    "pilot/STOP", "film.json", "music/samples/a.wav", "videos/x.mp4", "final.mp4", "takes/epic.json",
+                                    "stage/base.FLT", "lessons.md", "notes/odd.bin", "x.tmp"])
+        got = self.ask("GET", f"/api/clean/{run}")[1]
+        groups = {g["key"]: g for g in got["groups"]}
+        self.assertEqual({k: g["files"] for k, g in groups.items() if g["files"]},
+                         {"temp": 3, "edit": 2, "checks": 1, "logs": 2, "raw": 1, "music": 1, "finals": 2, "takes": 1, "stage": 1, "lessons": 1, "other": 1, "talk": 3})
+        self.assertEqual([k for k, g in groups.items() if not g["keep"]], ["temp", "edit", "checks", "logs"])
+        self.assertIsNone(got["busy"])
+        self.assertEqual(self.ask("POST", f"/api/clean/{run}", {"groups": []})[0], 422)
+        done = self.ask("POST", f"/api/clean/{run}", {"groups": ["temp", "edit", "nonsense"]})[1]
+        self.assertEqual((done["files"], done["size"], done["stayed"], done["gone"]), (5, 50, [], False))
+        self.assertFalse(os.path.exists(os.path.join(root, "segments")))  # empty folders go too
+        self.assertTrue(os.path.isfile(os.path.join(root, "raw", "film.mkv")))
+        self.assertTrue(os.path.isfile(os.path.join(root, "scenario.json")))
+        self.assertEqual(self.ask("GET", f"/api/work/{run}")[1]["turns"][0]["step"], "invent")  # the conversation stays
+        # Never while the pilot flies it
+        self.app.claude.flown = lambda: os.path.join(root, "pilot")
+        self.assertEqual(self.ask("GET", f"/api/clean/{run}")[1]["busy"], "The pilot is flying this flight. Wait until the aircraft is handed back.")
+        self.assertEqual(self.ask("POST", f"/api/clean/{run}", {"groups": ["raw"]})[0], 409)
+        self.assertEqual(self.ask("POST", f"/api/reset/{run}", {})[0], 409)
+        self.assertTrue(os.path.isfile(os.path.join(root, "raw", "film.mkv")))
+        self.app.claude.flown = lambda: None
+        # From scratch, keeping the plan and the user's saved flight
+        before = self.ask("GET", f"/api/runs/{run}")[1]
+        done = self.ask("POST", f"/api/reset/{run}", {"keep": ["plan", "stage"]})[1]
+        self.assertEqual(done["version"], before["version"])
+        left = sorted(os.path.relpath(os.path.join(d, n), root).replace(os.sep, "/") for d, _, ns in os.walk(root) for n in ns)
+        self.assertEqual(left, ["scenario.json", "stage/base.FLT"])
+        self.assertEqual(self.ask("GET", f"/api/work/{run}")[1]["turns"], [])
+        self.assertFalse([r for r in self.ask("GET", "/api/usage")[1]["rows"] if r["run"] == run])
+        # From scratch, the plan too
+        sc = before["scenario"]
+        done = self.ask("POST", f"/api/reset/{run}", {})[1]
+        now = self.ask("GET", f"/api/runs/{run}")[1]
+        self.assertEqual(now["version"], done["version"])
+        self.assertEqual((now["scenario"]["slug"], now["scenario"]["project"], now["scenario"]["legs"]), (sc["slug"], f"out/media/{run}", []))
+        self.assertFalse(os.path.exists(os.path.join(root, "stage")))
+        # A new request starts a new conversation
+        self.ask("POST", f"/api/work/{run}", {"step": "invent"})
+        self.assertEqual(len(self.wait(run)["turns"]), 1)
+        with open(self.env["FAKE_LOG"], encoding="utf-8") as f:
+            self.assertNotIn("--resume", [json.loads(x) for x in f][-1]["args"])
+        # The whole flight
+        done = self.ask("POST", f"/api/clean/{run}", {"whole": True})[1]
+        self.assertTrue(done["gone"])
+        self.assertFalse(os.path.exists(root))
+        self.assertNotIn(run, [r["id"] for r in self.ask("GET", "/api/runs")[1]["runs"]])
+        self.assertFalse([n for n in os.listdir(self.app.claude.folder) if n.startswith(run)])
+
     def test_the_aircraft_shows_live_only_on_its_own_run(self):
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
         other = self.ask("POST", "/api/runs", {"name": "y"})[1]["id"]

@@ -157,6 +157,34 @@ class Ideas:
                 row.update(what)
                 self.keep(rows)
 
+    def kept(self, run):
+        """The log files of the ideas asked for in a run."""
+        return [self.log(r) for r in self.index() if r["run"] == run and os.path.isfile(self.log(r))]
+
+    def forget(self, run):
+        """The run's ideas, and what they cost. Returns (files, bytes, paths that stayed)."""
+        with self.lock:
+            rows = self.index()
+            if any(r["run"] == run and self.busy(r) for r in rows):
+                raise Refused(409, "Claude is still thinking about an idea for this flight. Stop it first.")
+            files = size = 0
+            stayed, left = [], []
+            for r in rows:
+                if r["run"] != run:
+                    left.append(r)
+                    continue
+                path = self.log(r)
+                for p in (path, path + ".err"):
+                    if os.path.isfile(p):
+                        n = os.path.getsize(p)
+                        claude._logs.pop(p, None)
+                        if store.remove_file(p):
+                            files, size = files + 1, size + n
+                        else:
+                            stayed.append(os.path.basename(p))
+            self.keep(left)
+            return files, size, stayed
+
     # What Claude is told ----------------------------------------------------------------------------------
     def concepts(self, say):
         history = [{k: r.get(k) for k in ("slug", "place", "aircraft", "axes")} for r in self.app.runs.history()[-30:]]

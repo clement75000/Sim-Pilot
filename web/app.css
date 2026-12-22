@@ -76,6 +76,8 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .tabs button[aria-selected=true],.tabs button[aria-selected=true]:hover:not(:disabled){border-bottom-color:var(--mag);font-weight:700;color:var(--ink)}
 .tabs button{gap:8px}.tabs .icon{width:18px;height:18px}.tabs button[aria-selected=true] .icon{color:var(--mag)}
 .tabs .n{font-size:13px;font-weight:700;color:var(--bad);margin-left:2px}
+/* Each label keeps the width of its bold self, so choosing a tab never moves the others. */
+.tabs .tl{display:inline-grid}.tabs .tl::after{content:attr(data-t);font-weight:700;height:0;overflow:hidden;visibility:hidden;user-select:none}
 .body{padding:24px 16px 48px;display:grid;gap:32px 40px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
 .body.shots{grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr)}.body.flight{grid-template-columns:minmax(340px,1fr) minmax(0,1.5fr)}
 .beat{border:1px solid var(--line);border-radius:var(--r);padding:12px 16px 16px;display:grid;gap:8px}
@@ -291,3 +293,17 @@ button.copybtn[data-state=done]{color:var(--good);border-color:var(--good)}
 @media(hover:hover){.topbar .fullscreen:hover:not(:disabled){color:var(--ink)}}
 @media(max-width:719px){.topbar .fullscreen{display:none}}
 .map .plane,.strip .now{pointer-events:none}.mapbox .live{padding:4px 8px;border-bottom:1px solid var(--line)}
+/* Free up space, and starting a flight again */
+button.danger{border-color:var(--bad);color:var(--bad)}button.danger:disabled{border-color:var(--line);color:var(--soft)}
+@media(hover:hover){button.danger:hover:not(:disabled){background:var(--bad);border-color:var(--bad);color:var(--bg)}}
+.confirm button.danger{background:var(--bad);color:var(--bg)}
+.confirm{padding:12px 16px;border:1px solid var(--bad);border-radius:var(--r);background:var(--page)}.confirm p{flex:1 1 240px}
+.clean{padding:20px;max-width:880px}
+.groups{display:grid;border-top:1px solid var(--line)}.groups li{border-bottom:1px solid var(--line)}
+.groups .f.ck{align-items:flex-start;padding:10px 0;cursor:pointer}.groups input{margin-top:2px}
+.groups .what{flex:1;display:grid;gap:2px}.groups .name{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.groups .size{display:grid;justify-items:end;text-align:right;white-space:nowrap}
+.groups li[data-empty=true]{color:var(--soft)}.groups li[data-empty=true] .f.ck{cursor:default}
+.groups .wholeflight{border-top:2px solid var(--line)}
+.stayed{display:grid;gap:2px;padding-top:4px}.stayed code{overflow-wrap:anywhere}
+.reset>summary{min-height:44px;cursor:pointer}.reset>.stack{padding-top:8px}
