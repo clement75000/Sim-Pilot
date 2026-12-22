@@ -157,6 +157,9 @@ export function useRuns() {
   return s;
 }
 
+/** Back to the top of the page: its content scrolls, not the window. */
+export const toTop = () => document.querySelector('.content')?.scrollTo(0, 0);
+
 export function useMedia(query) {
   const [on, setOn] = useState(() => matchMedia(query).matches);
   useEffect(() => { const m = matchMedia(query), f = () => setOn(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [query]);
@@ -175,9 +178,14 @@ function FullScreen() {
 
 const PAGES = [['flights', '#/', 'Flights'], ['usage', '#usage', 'Usage'], ['settings', '#settings', 'Settings']];
 
-/** `crumbs`: [[name, href?]…]; `actions`: the page's own controls, at the right of the top bar. */
-export function Shell({ page, run, crumbs, actions, meter = true, children }) {
+/**
+ * `crumbs`: [[name, href?]…]; `actions`: the page's own controls, at the right of the top bar.
+ * `dense`: the page has a column of its own beside the content (a flight with its conversation), so
+ * the menu narrows to a rail by itself until the screen is wide enough for three columns.
+ */
+export function Shell({ page, run, crumbs, actions, meter = true, dense = false, children }) {
   const prefs = usePrefs(), { data } = useRuns(), [open, setOpen] = useState(false), phone = useMedia('(max-width: 719px)'), tablet = useMedia('(max-width: 1099px)');
+  const roomy = useMedia('(min-width: 1600px)'), auto = tablet || (dense && !roomy);
   useEffect(() => {
     if (!open) return undefined;
     const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
@@ -186,8 +194,8 @@ export function Shell({ page, run, crumbs, actions, meter = true, children }) {
     return () => removeEventListener('keydown', esc);
   }, [open]);
   const recent = (data?.runs ?? []).filter((r) => !r.error).slice(0, 6);
-  const rail = prefs.nav === 'rail', nav = phone ? 'drawer' : tablet ? 'rail' : prefs.nav;
-  return html`<div class="shell" data-nav=${nav} data-auto=${tablet} data-open=${phone && open}>
+  const rail = prefs.nav === 'rail', nav = phone ? 'drawer' : auto ? 'rail' : prefs.nav;
+  return html`<div class="shell" data-nav=${nav} data-auto=${auto} data-open=${phone && open}>
     <aside class="nav" aria-label="Sim Pilot">
       <div class="navhead"><a class="brand" href="#/"><img src="icon.svg" alt="" width="28" height="28" /><span class="label">Sim Pilot</span></a>
         <button type="button" class="iconbtn collapse" aria-label=${rail ? 'Widen the menu' : 'Narrow the menu'} onClick=${() => setPref('nav', rail ? 'full' : 'rail')}><${Icon} name=${rail ? 'expand' : 'collapse'} /></button>

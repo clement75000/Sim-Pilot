@@ -75,8 +75,9 @@ function Cards({ run, turn, find, send, locked }) {
     ${many && html`<div class="row"><button class="go" disabled=${locked || !on.length} onClick=${() => send(`I choose: ${on.join(', ')}.`)}><${Icon} name="next" />Go on with ${on.length} chosen</button><button disabled=${locked} onClick=${() => send('None of them, everything is fine as it is.')}><${Icon} name="check" />None, all is fine</button></div>`}</div>`;
 }
 
-export function Work({ run, work, look, flush, ideas, ed }) {
-  const [say, setSay] = useState(''), [why, setWhy] = useState(''), [sending, setSending] = useState(false);
+/** `say`: the draft shared with the conversation. `docked`: the conversation is beside it, with its own box for the draft. */
+export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked }) {
+  const [why, setWhy] = useState(''), [sending, setSending] = useState(false);
   if (!work) return html`<p class="loading">Looking at what was done</p>`;
   const last = work.turns.at(-1), busy = last?.busy, locked = busy || sending || !!work.elsewhere;
   const next = STEPS.find(([k]) => !work.done.includes(k))?.[0];
@@ -94,11 +95,16 @@ export function Work({ run, work, look, flush, ideas, ed }) {
   const stop = async () => { setWhy(''); try { await call('POST', `stop/${encodeURIComponent(run)}`, {}); } catch (e) { setWhy(e.message); } look(); };
   const files = (names) => names.map((n) => work.files.find((f) => f.path === n || f.path === n.replace(/^out\/media\/[^/]+\//, ''))).filter(Boolean);
   const steps = last?.steps ?? [], now = steps.filter((s) => s.kind === 'does').at(-1);
+  const done = STEPS.filter(([k]) => work.done.includes(k)).length, answer = !busy && (!!last?.question || last?.refused.length > 0);
+  // Your own words: right under Claude's question when it asked one, otherwise beside the steps.
+  const composer = docked ? (answer ? html`<p class="small soft withicon"><${Icon} name="chat" /><span>Or answer in your own words in the conversation.</span></p>`
+      : !busy && say.trim() && html`<p class="small soft withicon"><${Icon} name="chat" /><span>Invent starts from what you wrote in the conversation.</span></p>`)
+    : !busy && html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); if (say.trim()) send('ask', say); }}><label class="f"><span>${last?.question ? 'Or answer in your own words' : 'Ask for something, or for a change'}</span>
+        <textarea rows="3" value=${say} placeholder=${last?.question ? '' : 'Make the turn more dramatic, with a storm coming in'} onInput=${(e) => setSay(e.target.value)} /></label><div><button disabled=${locked || !say.trim()}><${Icon} name="send" />${sending ? 'Sending' : 'Send'}</button></div></form>`;
   return html`<div class="body work"><div class="stack">
       ${why && html`<p class="bad" role="alert">${why}</p>`}
       ${work.elsewhere && html`<p>Claude is working on another flight. <a href=${`#/${encodeURIComponent(work.elsewhere)}`}><${Icon} name="next" />Open it</a></p>`}
-      ${!last && html`<div class="stack"><${Head} icon="play">Nothing asked yet<//><p class="soft">Start a step with its button, or plan the flight yourself in the other sections, with ideas from Claude where you want them, and only have it filmed.</p></div>`}
-      ${last && html`<section class="stack" aria-live="polite"><${Head} icon=${busy ? STEP_ICONS[last.step] ?? 'play' : last.stopped ? 'stop' : last.error ? 'alert' : last.question ? 'chat' : last.refused.length ? 'allow' : 'done'}>${busy ? `Working: ${NAMES[last.step].toLowerCase()}` : last.stopped ? 'Stopped' : last.error ? 'It did not work' : last.question ? last.question : last.refused.length ? 'Claude needs your permission to go on' : 'Done'}<//>
+      ${last && html`<section class="stack turnnow" aria-live="polite"><${Head} icon=${busy ? STEP_ICONS[last.step] ?? 'play' : last.stopped ? 'stop' : last.error ? 'alert' : last.question ? 'chat' : last.refused.length ? 'allow' : 'done'}>${busy ? `Working: ${NAMES[last.step].toLowerCase()}` : last.stopped ? 'Stopped' : last.error ? 'It did not work' : last.question ? last.question : last.refused.length ? 'Claude needs your permission to go on' : 'Done'}<//>
         ${busy && html`<p>${work.stopping ? 'Stopping. If the aircraft is flying, the pilot hands it back first.' : now?.text ?? 'Starting Claude Code'}</p>
           <div><button class="stop" disabled=${work.stopping} onClick=${stop}><${Icon} name="stop" />${work.stopping ? 'Stopping' : 'Stop'}</button></div>`}
         <p class="small soft">${usedText(last.used)}</p>
@@ -109,13 +115,16 @@ export function Work({ run, work, look, flush, ideas, ed }) {
         ${!busy && last.refused.map((x) => html`<div class="beat" key=${x.what}><div class="row"><p>Claude wanted to do this, and it was refused:</p><${CopyButton} class="push" text=${x.what} label="Copy the command" /></div><pre>${x.what}</pre></div>`)}
         ${!busy && last.refused.length > 0 && html`<div class="row"><button class="go" disabled=${locked} onClick=${() => send('ask', 'I allowed what was refused. Go on.', last.refused.map((x) => x.rule))}><${Icon} name="allow" />Allow and go on</button><span class="small soft">From now on, for this flight, Claude may ${[...new Set(last.refused.map((x) => { const m = /^\w+\((.+) \*\)$/.exec(x.rule); return m ? `run any ${m[1]} command` : `use ${x.rule}`; }))].join(', ')} without asking</span></div>`}
         ${!busy && last.options.length > 0 && html`<div class="row">${last.options.map((o) => html`<button disabled=${locked} onClick=${() => send('ask', o)}>${o}</button>`)}</div>`}</section>`}
-      ${!busy && html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); if (say.trim()) send('ask', say); }}><label class="f"><span>${last?.question ? 'Or answer in your own words' : 'Ask for something, or for a change'}</span>
-        <textarea value=${say} placeholder=${last?.question ? '' : 'Make the turn more dramatic, with a storm coming in'} onInput=${(e) => setSay(e.target.value)} /></label><div><button disabled=${locked || !say.trim()}><${Icon} name="send" />${sending ? 'Sending' : 'Send'}</button></div></form>`}
+      ${answer && composer}
+      <section class="stack" aria-labelledby="steps-head"><div class="row"><h2 id="steps-head" class="ih"><${Icon} name="flights" /><span>The steps of a flight</span></h2><span class="small soft push">${done} of ${STEPS.length} done</span></div>
+        ${!last && html`<p class="soft">Start with Invent, or plan the flight yourself in the other sections, with ideas from Claude where you want them, and only have it filmed.</p>`}
+        <ol class="steps">${STEPS.map(([k, n, what, go], i) => { const did = work.done.includes(k); return html`<li key=${k} data-next=${k === next} data-done=${did}><span class="num" aria-hidden="true">${did ? html`<${Icon} name="check" />` : i + 1}</span><div><h3 class="ih"><span>${n}</span>${did ? html`<span class="small good withicon"><${Icon} name="done" />done</span>` : k === next && html`<span class="small nextword">next</span>`}</h3><p class="small soft">${what}</p><${Usual} step=${k} /></div>
+          <button class=${k === next && !last?.question ? 'go' : ''} disabled=${locked} onClick=${() => send(k, k === 'invent' ? say : '')}><${Icon} name=${did ? 'again' : STEP_ICONS[k]} />${did ? 'Do it again' : go}</button></li>`; })}</ol></section>
+    </div>
+    <div class="stack">${!answer && composer}
+      ${ed.scenario.legs.length > 0 && html`<div class="stack"><${Head} icon="eye">Before you film<//><p class="small soft">A demanding viewer looks for what would make people leave, and proposes the repair.</p><div><${Ask} ideas=${ideas} kind="critic">Ask a critic<//></div></div>`}
       ${steps.length > 0 && html`<details><summary class="withicon"><${Icon} name="tool" />What Claude did</summary><ol class="did">${steps.map((s) => html`<li class=${s.kind}>${s.text}</li>`)}</ol></details>`}
       ${work.turns.length > 1 && html`<details><summary class="withicon"><${Icon} name="clock" />Earlier requests</summary><ol class="did">${work.turns.slice(0, -1).reverse().map((t) => html`<li><b>${NAMES[t.step]}${t.asked ? `: ${t.asked}` : ''}</b> <span class="small soft">${usedText(t.used)}</span>${t.error || t.stopped ? html`<p class="say">${t.error ?? 'Stopped'}</p>` : html`<${Md} class="say" text=${t.text} />`}</li>`)}</ol></details>`}
-    </div>
-    <div class="stack">${ed.scenario.legs.length > 0 && html`<div class="stack"><${Head} icon="eye">Before you film<//><p class="small soft">A demanding viewer looks for what would make people leave, and proposes the repair.</p><${Ask} ideas=${ideas} kind="critic">Ask a critic<//></div>`}<${Head} icon="flights">The steps of a flight<//><ol class="steps">${STEPS.map(([k, n, what, go]) => html`<li key=${k} data-next=${k === next}><div><h3 class="ih"><${Icon} name=${STEP_ICONS[k]} /><span>${n}</span>${work.done.includes(k) && html`<span class="small good withicon"><${Icon} name="done" />done</span>`}</h3><p class="small soft">${what}</p><${Usual} step=${k} /></div>
-        <button class=${k === next && !last?.question ? 'go' : ''} disabled=${locked} onClick=${() => send(k, k === 'invent' ? say : '')}><${Icon} name=${work.done.includes(k) ? 'again' : STEP_ICONS[k]} />${work.done.includes(k) ? 'Do it again' : go}</button></li>`)}</ol>
       <${ClearPlan} ed=${ed} busy=${!!work.turns.at(-1)?.busy} />
       <${Reset} run=${run} ed=${ed} flush=${flush} look=${look} work=${work} />
       <details><summary class="withicon"><${Icon} name="allow" />What Claude may do by itself</summary><p class="small" style=${{ paddingTop: '6px' }}>It works under your own Claude Code account, in your repository. It may read and change files there, search the web, and run Python, Node and ffmpeg, which is how the skill flies, films and edits. For any other command it stops, and you decide here. It never uploads or posts anything: the skill forbids it.</p></details></div></div>`;
@@ -124,8 +133,8 @@ export function Work({ run, work, look, flush, ideas, ed }) {
 const at = (t) => new Date(t * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** The conversation with Claude for this flight, in order: what was asked, what it did, what it said. A reply goes on from the last request. */
-export function Talk({ run, work, look, flush, close }) {
-  const [say, setSay] = useState(''), [why, setWhy] = useState(''), [sending, setSending] = useState(false), end = useRef();
+export function Talk({ run, work, look, flush, close, say, setSay }) {
+  const [why, setWhy] = useState(''), [sending, setSending] = useState(false), end = useRef();
   const turns = work?.turns ?? [], last = turns.at(-1), busy = !!last?.busy, locked = busy || sending || !!work?.elsewhere;
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [turns.length, last?.steps.length, busy]);
   useEffect(() => { const esc = (e) => { if (e.key === 'Escape' && matchMedia('(max-width: 1279px)').matches) close(); }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc); }, [close]);
