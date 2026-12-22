@@ -30,6 +30,40 @@ export function Strip(props) {
     ${mode !== 'hidden' && html`<${Lanes} ...${props} L=${LAYOUT[mode]} zoom=${zoom} />`}</section>`;
 }
 
+const GAP = 3, MAX_ROWS = 3;
+
+/**
+ * Places the shots so that none hides another: a shot that would cover the one before it goes on a
+ * row below, up to three rows. Each shot is then given its own stretch of its row to be picked in,
+ * cut halfway to its neighbours, so a tap always lands on the nearest shot and never on one beneath.
+ */
+function shotRows(timed, shots, X, width, tall) {
+  const blocks = [];
+  timed.forEach((s, i) => {
+    const t = s.t0 ?? s.want;
+    if (shots[i] && t !== null) blocks.push({ i, t, x: X(t), w: Math.max(9, width(s.sec) - 1) });
+  });
+  blocks.sort((p, q) => p.x - q.x);
+  const ends = [];
+  for (const k of blocks) {
+    let row = ends.findIndex((e) => e + 2 <= k.x);
+    if (row < 0) row = ends.length < MAX_ROWS ? ends.length : ends.indexOf(Math.min(...ends));
+    k.row = row;
+    ends[row] = Math.max(ends[row] ?? -Infinity, k.x + k.w);
+  }
+  const rows = Math.max(1, ends.length), rowH = rows === 1 ? tall : Math.round(tall * 0.6);
+  for (let row = 0; row < rows; row++) {
+    const line = blocks.filter((k) => k.row === row), mid = (k) => k.x + k.w / 2;
+    line.forEach((k, n) => {
+      const before = line[n - 1], after = line[n + 1];
+      k.a = before ? Math.max(k.x - 6, (mid(before) + mid(k)) / 2) : k.x - 6;
+      k.b = after ? Math.min(k.x + k.w + 6, (mid(k) + mid(after)) / 2) : k.x + k.w + 6;
+      if (k.b - k.a < 4) { const c = mid(k); k.a = c - 2; k.b = c + 2; }
+    });
+  }
+  return { blocks, rows, rowH };
+}
+
 function Lanes({ ed, sel, select, L, zoom }) {
   const { top: TOP, base: BASE, h: H } = L;
   const [box, width] = useWidth();
@@ -99,9 +133,11 @@ function Lanes({ ed, sel, select, L, zoom }) {
   const taken = [];
   const shotSel = sel?.kind === 'shot' ? sel.i : -1;
   const picked = r.shots[shotSel];
+  const { blocks, rows, rowH } = shotRows(r.shots, sc.shots, X, (sec) => (sec / total) * (W - 90), L.tall);
+  const extra = rows * rowH + (rows - 1) * GAP - L.tall, textY = L.text && L.text + extra;
 
   return html`<div class="stripscroll" ref=${box}>
-    <svg class="strip" width=${W} height=${H} role="group" aria-label="Timeline of the flight" onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}>
+    <svg class="strip" width=${W} height=${H + extra} role="group" aria-label="Timeline of the flight" onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}>
       <defs><clipPath id="land"><polygon points=${`${X(known[0]?.t ?? 0)},${BASE} ${ground.join(' ')} ${X(known.at(-1)?.t ?? 0)},${BASE}`} /></clipPath>
         <pattern id="unknown" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="8" fill="var(--line)" /></pattern></defs>
       ${lines.map((f) => html`<g key=${f}><line x1="16" x2=${W - 70} y1=${Y(f)} y2=${Y(f)} stroke="var(--line)" stroke-width=".7" /><text class="s" x=${W - 64} y=${Y(f) + 4}>${ft(f)} ft</text></g>`)}
@@ -134,10 +170,8 @@ function Lanes({ ed, sel, select, L, zoom }) {
       })()}
       ${L.legs !== null && r.legs.map((l) => { const x = X(l.t0), w = Math.max(X(l.t1) - x - 2, 2), name = legName(sc.legs[l.i] ?? l); return html`<g key=${`l${l.i}`} class="leg" onClick=${() => select({ kind: 'leg', i: l.i })}><title>${name}</title>
         <rect x=${x} y=${L.legs} width=${w} height="28" fill=${sel?.kind === 'leg' && sel.i === l.i ? 'var(--low)' : 'var(--bg)'} stroke="var(--line)" />${w > name.length * 7.6 + 10 ? html`<text x=${x + 6} y=${L.legs + 19}>${name}</text>` : w > name.split(',')[0].length * 8 + 8 ? html`<text x=${x + 6} y=${L.legs + 19}>${name.split(',')[0]}</text>` : ''}</g>`; })}
-      ${r.shots.map((s, i) => {
-        const shot = sc.shots[i], t = s.t0 ?? s.want;
-        if (!shot || t === null) return null;
-        const x = X(t), w = Math.max(9, (s.sec / total) * (W - 90) - 1), on = i === shotSel, off = s.t0 === null;
+      ${blocks.map(({ i, t, x, w, row, a, b }) => {
+        const shot = sc.shots[i], on = i === shotSel, off = r.shots[i].t0 === null, y = L.shots + row * (rowH + GAP);
         return html`<g key=${shot.name} class="shot" data-on=${on} tabindex="0" role="button" aria-label=${`Shot ${shot.name}, ${clock(t)}${off ? ', would be skipped' : ''}`} aria-pressed=${on}
           onPointerDown=${(e) => down(e, { sel: { kind: 'shot', i }, drop: shot.cue && ((dx) => setDelay(i, (shot.delaySec || 0) + (dx / (W - 90)) * total)), end: () => settle(shot.name) })}
           onKeyDown=${(e) => {
@@ -145,10 +179,10 @@ function Lanes({ ed, sel, select, L, zoom }) {
             const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
             if (d && shot.cue) { e.preventDefault(); select({ kind: 'shot', i }); setDelay(i, (shot.delaySec || 0) + d); }
           }}><title>${shot.name}</title>
-          <rect x=${x - 1} y=${L.shots - 4} width=${w + 2} height=${L.tall + 10} fill="transparent" />
-          <rect x=${x} y=${L.shots} width=${w} height=${L.tall} fill=${on ? 'var(--mag)' : off ? 'none' : shot.head ? 'var(--mid)' : 'var(--high)'} stroke=${off ? 'var(--bad)' : 'var(--ink)'} stroke-dasharray=${off ? '3 3' : null} /></g>`;
+          <rect x=${a} y=${y - (row ? GAP / 2 : 4)} width=${b - a} height=${rowH + (row ? GAP / 2 : 4) + (row < rows - 1 ? GAP / 2 : 6)} fill="transparent" />
+          <rect x=${x} y=${y} width=${w} height=${rowH} fill=${on ? 'var(--mag)' : off ? 'none' : shot.head ? 'var(--mid)' : 'var(--high)'} stroke=${off ? 'var(--bad)' : 'var(--ink)'} stroke-dasharray=${off ? '3 3' : null} /></g>`;
       })}
-      ${!L.text ? null : picked ? html`<text class="b" x=${Math.max(16, Math.min(X(picked.t0 ?? picked.want ?? 0), W - 330))} y=${L.text}>${sc.shots[shotSel]?.name}, ${sc.shots[shotSel]?.cue ? cueName(sc.shots[shotSel].cue).replace(/^./, (c) => c.toLowerCase()) : 'when the camera is free'}${sc.shots[shotSel]?.delaySec ? ` + ${sc.shots[shotSel].delaySec} s` : ''}</text>`
-        : Array.from({ length: Math.floor(total / minutes) + 1 }, (_, k) => html`<text class="s" x=${X(k * minutes)} y=${L.text} text-anchor=${k ? 'middle' : 'start'}>${k ? `${(k * minutes) / 60} min` : 'Start'}</text>`)}
+      ${!L.text ? null : picked ? html`<text class="b" x=${Math.max(16, Math.min(X(picked.t0 ?? picked.want ?? 0), W - 330))} y=${textY}>${sc.shots[shotSel]?.name}, ${sc.shots[shotSel]?.cue ? cueName(sc.shots[shotSel].cue).replace(/^./, (c) => c.toLowerCase()) : 'when the camera is free'}${sc.shots[shotSel]?.delaySec ? ` + ${sc.shots[shotSel].delaySec} s` : ''}</text>`
+        : Array.from({ length: Math.floor(total / minutes) + 1 }, (_, k) => html`<text class="s" x=${X(k * minutes)} y=${textY} text-anchor=${k ? 'middle' : 'start'}>${k ? `${(k * minutes) / 60} min` : 'Start'}</text>`)}
     </svg></div>`;
 }
