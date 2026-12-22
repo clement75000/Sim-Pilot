@@ -176,7 +176,7 @@ function FullScreen() {
     onClick=${() => (on ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}><${Icon} name=${on ? 'windowed' : 'fullscreen'} /></button>`;
 }
 
-/** Whether Sim Pilot still answers. Every request tells; when none went out for a while, a ping asks. */
+/** Whether Sim Pilot still answers. Every request tells; when none went out for 5 s, a ping asks (every 2 s while it is down). */
 function Connection() {
   const [up, setUp] = useState(link.up);
   useEffect(() => {
@@ -184,7 +184,7 @@ function Connection() {
     const ask = () => call('GET', 'ping').catch(() => {});
     const beat = () => {
       if (!document.hidden && (!link.up || Date.now() - link.at > 5000)) ask();
-      timer = setTimeout(beat, link.up ? 5000 : 2000);
+      timer = setTimeout(beat, 2000);
     };
     const back = () => { if (!document.hidden) ask(); };
     link.listeners.add(setUp);
@@ -196,7 +196,7 @@ function Connection() {
     return () => { clearTimeout(timer); link.listeners.delete(setUp); removeEventListener('online', back); removeEventListener('offline', ask); document.removeEventListener('visibilitychange', back); };
   }, []);
   const tip = up ? 'Connected to Sim Pilot' : 'Sim Pilot is not answering. Trying again…';
-  return html`<span class="conn" data-up=${up} role="status" title=${tip}><span class="light" aria-hidden="true"></span><span class="label" aria-hidden="true">${up ? 'Connected' : 'Not connected'}</span><span class="sr">${tip}</span></span>`;
+  return html`<span class="conn" data-up=${String(up)} role="status" title=${tip}><span class="light" aria-hidden="true"></span><span class="label" aria-hidden="true">${up ? 'Connected' : 'Not connected'}</span><span class="sr">${tip}</span></span>`;
 }
 
 const PAGES = [['flights', '#/', 'Flights'], ['usage', '#usage', 'Usage'], ['settings', '#settings', 'Settings']];
