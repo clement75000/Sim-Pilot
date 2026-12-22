@@ -79,7 +79,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 @media(hover:hover){.tabs button:hover:not(:disabled){background:none;color:var(--ink);border-bottom-color:var(--line)}}
 .tabs button[aria-selected=true],.tabs button[aria-selected=true]:hover:not(:disabled){border-bottom-color:var(--mag);font-weight:700;color:var(--ink)}
 .tabs button{gap:8px}.tabs .icon{width:18px;height:18px}.tabs button[aria-selected=true] .icon{color:var(--mag)}
-.tabs .n{font-size:13px;font-weight:700;color:var(--bad);margin-left:2px}
+.tabs .n{font-size:13px;font-weight:700;color:var(--bad);margin-left:2px}.tabs .n.todo{color:var(--mag)}
 /* Each label keeps the width of its bold self, so choosing a tab never moves the others. */
 .tabs .tl{display:inline-grid}.tabs .tl::after{content:attr(data-t);font-weight:700;height:0;overflow:hidden;visibility:hidden;user-select:none}
 .body{padding:24px 16px 48px;display:grid;gap:32px 40px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}

@@ -7,7 +7,7 @@ import { CopyField, Head, Icon, loadRuns, Segments, setPref, Shell, toTop, useMe
 import { Strip } from './strip.mjs';
 import { Meter, Usual } from './usage.mjs';
 import { Cleanup } from './clean.mjs';
-import { Publish } from './publish.mjs';
+import { Publish, toPost } from './publish.mjs';
 import { Files, Talk, useWork, waiting, Work } from './work.mjs';
 import { tabOf, title } from './words.mjs';
 
@@ -66,6 +66,7 @@ function Plan({ run }) {
   const prefs = usePrefs(), wide = useMedia('(min-width: 1280px)'), [talkOpen, setTalkOpen] = useState(false), [know, setKnow] = useState(false);
   // One draft for Claude, whether typed under the steps or in the conversation: Invent uses it too.
   const [draft, setDraft] = useState('');
+  const [post, setPost] = useState(null); // what is left to post, for the Publish tab's badge
   useEffect(() => {
     let editor, gone = false;
     call('GET', `runs/${encodeURIComponent(run)}`).then((d) => {
@@ -88,6 +89,11 @@ function Plan({ run }) {
   }, [run]);
   const [work, look] = useWork(run, () => { tick((n) => n + 1); ed?.lookOutside(); });
   const ideas = useIdeas(run, ed);
+  useEffect(() => { // again after each request: Cut makes the kit
+    let gone = false;
+    call('GET', `publish/${encodeURIComponent(run)}`).then((k) => { if (!gone) setPost(k.ready ? toPost(k) : null); }, () => {});
+    return () => { gone = true; };
+  }, [run, work?.turns.length, !!work?.turns.at(-1)?.busy]);
   const crumbs = [['Flights', '#/'], [ed ? title(ed.scenario.slug || run) : 'Flight']];
   if (why) return html`<${Shell} page="flights" run=${run} crumbs=${crumbs}><div class="page"><div class="panel empty"><${Head} icon="alert">This flight can't be opened<//><p class="bad">${why}</p><a class="button" href="#/"><${Icon} name="back" />Back to the flights</a></div></div><//>`;
   if (!ed) return html`<${Shell} page="flights" run=${run} crumbs=${crumbs}><div class="page"><p class="soft">Opening the flight</p></div><//>`;
@@ -116,7 +122,7 @@ function Plan({ run }) {
     ${ed.saved === 'conflict' && html`<div class="conflict row" role="alert"><${Icon} name="alert" /><p>This flight was changed outside the app, perhaps by Claude Code, while you had changes of your own.</p><button onClick=${() => ed.takeTheirs()}><${Icon} name="get" />Load that version</button><button onClick=${() => ed.keepMine()}><${Icon} name="check" />Keep mine</button></div>`}
     ${ed.offline && html`<div class="conflict bad row" role="alert"><${Icon} name="alert" /><p>${ed.offline}</p></div>`}
     ${preview && html`<div class="conflict row" role="status"><${Icon} name="eye" /><p>Preview: <b>${preview.title}</b>. Nothing is changed yet.</p><button onClick=${() => setPreview(null)}><${Icon} name="back" />Back to mine</button></div>`}
-    <div class="tabs" role="tablist">${TABS.map(([k, n, icon, short]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}><${Icon} name=${icon} /><span class="tl" data-t=${n} data-short=${short ? 'true' : undefined}>${n}</span>${short && html`<span class="tl short" data-t=${short}>${short}</span>`}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}</button>`; })}</div>
+    <div class="tabs" role="tablist">${TABS.map(([k, n, icon, short]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}><${Icon} name=${icon} /><span class="tl" data-t=${n} data-short=${short ? 'true' : undefined}>${n}</span>${short && html`<span class="tl short" data-t=${short}>${short}</span>`}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}${k === 'publish' && post?.places > 0 && html`<span class="n todo" title=${`${post.places} place${post.places === 1 ? '' : 's'} left to post${post.holes ? `, ${post.holes} placeholder${post.holes === 1 ? '' : 's'} to fill in` : ''}`} aria-label=${`${post.places} left to post`}>${post.places}</span>`}</button>`; })}</div>
     ${question && tab !== 'work' && html`<div class="conflict row" role="status"><${Icon} name="chat" /><p>${question}</p><button onClick=${() => setTab('work')}><${Icon} name="chat" />Answer</button></div>`}
     ${(TIMELINE.includes(tab) || preview || ed.plane) && html`<${Strip} ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`}
     <${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />
@@ -130,7 +136,7 @@ function Plan({ run }) {
     ${planning && v && html`<div class="verdict" role="status"><div class="row"><${Head} icon=${!v.ok ? 'alert' : skipped ? 'info' : 'done'}>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}<//><button class="push" onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}><${Icon} name="close" />Close</button></div>
       <ul>${v.problems.map((p) => html`<li>${p}</li>`)}${v.notes.map((n) => html`<li class="small">${n}</li>`)}</ul></div>`}
     <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} say=${draft} setSay=${setDraft} docked=${wide && talk} publish=${() => setTab('publish')} />`
-      : tab === 'publish' ? html`<${Publish} run=${run} when=${`${work?.turns.length}:${busy}`} ask=${ask} busy=${busy || !!work?.elsewhere} />`
+      : tab === 'publish' ? html`<${Publish} run=${run} when=${`${work?.turns.length}:${busy}`} ask=${ask} busy=${busy || !!work?.elsewhere} left=${setPost} />`
       : tab === 'files' ? html`<${Files} run=${run} work=${work} space=${() => setTab('space')} publish=${() => setTab('publish')} />`
       : tab === 'space' ? html`<${Cleanup} run=${run} look=${look} when=${`${work?.turns.length}:${work?.files.length}:${work?.files[0]?.at ?? ''}`} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>
     ${talk && html`<div id="talk" class="talkcol"><${Talk} run=${run} work=${work} look=${look} flush=${flush} close=${toggle} say=${draft} setSay=${setDraft} /></div>`}
