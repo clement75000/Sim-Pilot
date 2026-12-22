@@ -27,25 +27,31 @@ export class Editor {
     this.poll = setInterval(() => this.lookOutside(), 3000);
     this.plane = null; // where a pilot flying this run is now, with the track it flew and its time on the plan
     this.trail = [];
+    this.film = null; // the latest recording: {name, now, shots: name → {reason, t0, t1, steady}}
     this.watchPlane();
     this.assess();
   }
 
-  /** Every second while a pilot flies this run, every 3 s otherwise. */
+  /** Every second while a pilot flies this run, every 3 s otherwise; with what the latest recording filmed. */
   async watchPlane() {
-    let p = null;
+    let p = null, film = this.film;
     if (!document.hidden) {
-      try { const r = await call('GET', `live/${encodeURIComponent(this.run)}`); p = r.flying && Number.isFinite(r.lat) ? r : null; } catch { /* asked again soon */ }
+      try {
+        const r = await call('GET', `live/${encodeURIComponent(this.run)}`);
+        p = r.flying && Number.isFinite(r.lat) ? r : null;
+        film = r.film ?? null;
+      } catch { /* asked again soon */ }
     }
     if (this.dead) return;
-    const was = this.plane;
+    const was = this.plane, filmChanged = JSON.stringify(film) !== JSON.stringify(this.film);
+    this.film = film;
     if (p) {
       const last = this.trail.at(-1);
       if (!last || last[0] !== p.lat || last[1] !== p.lon) this.trail = [...this.trail.slice(-1499), [p.lat, p.lon]];
       p.planT = this.onPlan(p, was?.planT);
     } else if (!document.hidden) this.trail = [];
     this.plane = p;
-    if (p || was) this.changed();
+    if (p || was || filmChanged) this.changed();
     this.planeTimer = setTimeout(() => this.watchPlane(), p ? 1000 : 3000);
   }
 
