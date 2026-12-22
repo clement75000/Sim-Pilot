@@ -6,6 +6,7 @@ import { Flight, Scene, Shots, Story } from './sections.mjs';
 import { CopyField, Head, Icon, loadRuns, Segments, setPref, Shell, toTop, useMedia, usePrefs, useRuns } from './shell.mjs';
 import { Strip } from './strip.mjs';
 import { Meter, Usual } from './usage.mjs';
+import { Cleanup } from './clean.mjs';
 import { Files, Talk, useWork, waiting, Work } from './work.mjs';
 import { tabOf, title } from './words.mjs';
 
@@ -55,7 +56,7 @@ function Runs() {
 
 // The timeline edits heights and shot times, so it sits above the tabs that do; also during a preview or a flight.
 const TIMELINE = ['flight', 'shots'];
-const TABS = [['work', 'Make it', 'play'], ['story', 'Story', 'story'], ['scene', 'Scene', 'scene'], ['flight', 'Flight', 'route'], ['shots', 'Shots', 'camera'], ['files', 'Files', 'folder']];
+const TABS = [['work', 'Make it', 'play'], ['story', 'Story', 'story'], ['scene', 'Scene', 'scene'], ['flight', 'Flight', 'route'], ['shots', 'Shots', 'camera'], ['files', 'Files', 'folder'], ['space', 'Space', 'trash']];
 const SAVED = { saved: 'Saved', waiting: 'Saving', saving: 'Saving', failed: 'Not saved, trying again', conflict: 'Not saved' };
 const SAVED_ICON = { saved: 'check', waiting: 'cloud', saving: 'cloud', failed: 'alert', conflict: 'alert' };
 
@@ -98,7 +99,7 @@ function Plan({ run }) {
   };
   const r = ed.result, bad = r?.problems ?? [], shown = all ? bad : bad.slice(0, 3), heights = r?.heights;
   const known = r ? r.notes.length + (heights?.error ? 1 : 0) : 0;
-  const question = waiting(work), planning = !['work', 'files'].includes(tab), busy = !!work?.turns.at(-1)?.busy;
+  const question = waiting(work), planning = !['work', 'files', 'space'].includes(tab), busy = !!work?.turns.at(-1)?.busy;
   const flush = async () => { await ed.save(); if (ed.saved !== 'saved') throw new Error('Your changes are not saved yet. Settle that first, then send it again.'); };
   const shownEd = preview ? { scenario: preview.scenario, result: preview.result, edit() {} } : ed;
   const Section = { story: Story, scene: Scene, flight: Flight, shots: Shots }[tab];
@@ -126,7 +127,8 @@ function Plan({ run }) {
       ${know && known > 0 && html`<ul id="know" class="know small">${heights.error && html`<li>Ground heights can't be fetched now, so the hatched parts are not checked against the terrain. It tries again by itself.</li>`}${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul>`}</div>`}
     ${planning && v && html`<div class="verdict" role="status"><div class="row"><${Head} icon=${!v.ok ? 'alert' : skipped ? 'info' : 'done'}>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}<//><button class="push" onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}><${Icon} name="close" />Close</button></div>
       <ul>${v.problems.map((p) => html`<li>${p}</li>`)}${v.notes.map((n) => html`<li class="small">${n}</li>`)}</ul></div>`}
-    <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} say=${draft} setSay=${setDraft} docked=${wide && talk} />` : tab === 'files' ? html`<${Files} run=${run} work=${work} look=${look} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>
+    <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} say=${draft} setSay=${setDraft} docked=${wide && talk} />` : tab === 'files' ? html`<${Files} run=${run} work=${work} space=${() => setTab('space')} />`
+      : tab === 'space' ? html`<${Cleanup} run=${run} look=${look} when=${`${work?.turns.length}:${work?.files.length}:${work?.files[0]?.at ?? ''}`} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>
     ${talk && html`<div id="talk" class="talkcol"><${Talk} run=${run} work=${work} look=${look} flush=${flush} close=${toggle} say=${draft} setSay=${setDraft} /></div>`}
     ${talk && !wide && html`<button type="button" class="talkscrim" tabindex="-1" aria-hidden="true" onClick=${toggle}></button>`}</div><//>`;
 }

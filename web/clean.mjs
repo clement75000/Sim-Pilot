@@ -22,13 +22,13 @@ function Stayed({ list }) {
     <ul class="stayed">${list.map((p) => html`<li><code>${p || 'the folder itself'}</code></li>`)}</ul></div>`;
 }
 
-/** Deleting the flight's data: groups to tick, the most important ones unticked, and a step to confirm. */
+/** The Space tab: what the flight holds as one bar, groups to tick, the most important ones unticked, and a step to confirm. */
 export function Cleanup({ run, look, when }) {
   const [data, why, load] = useOutputs(run, when), [on, setOn] = useState(null), [whole, setWhole] = useState(false);
   const [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [done, setDone] = useState(null), [err, setErr] = useState('');
   useEffect(() => { if (data && on === null) setOn(data.groups.filter((g) => !g.keep && g.files).map((g) => g.key)); }, [data]);
-  if (why) return html`<section class="panel clean"><p class="bad">${why}</p></section>`;
-  if (!data || on === null) return html`<section class="panel clean"><p class="soft small">Looking at the flight's files</p></section>`;
+  if (why) return html`<div class="cleanpage"><p class="bad">${why}</p></div>`;
+  if (!data || on === null) return html`<div class="cleanpage"><p class="soft">Looking at the flight's files</p></div>`;
   const some = data.groups.filter((g) => g.files), chosen = whole ? some : some.filter((g) => on.includes(g.key));
   const total = some.reduce((a, g) => a + g.size, 0) + data.plan, size = chosen.reduce((a, g) => a + g.size, 0) + (whole ? data.plan : 0);
   const count = chosen.reduce((a, g) => a + g.files, 0) + (whole ? 1 : 0), stage = some.find((g) => g.key === 'stage');
@@ -48,8 +48,12 @@ export function Cleanup({ run, look, when }) {
     setBusy(false);
   };
   const locked = !!data.busy || busy;
-  return html`<section class="panel clean stack" aria-labelledby="clean-head">
-    <div class="row"><h2 class="ih" id="clean-head"><${Icon} name="trash" /><span>Free up space</span></h2><span class="push soft small">This flight holds ${bytes(total)}</span></div>
+  const parts = [...some.map((g) => [g.key, g.name, g.size, whole || on.includes(g.key)]), ...(data.plan ? [['plan', 'The plan', data.plan, whole]] : [])].filter((p) => p[2] > 0);
+  return html`<div class="cleanpage stack">
+    <section class="stack" aria-labelledby="clean-head">
+    <div class="disk"><h2 id="clean-head">This flight holds ${bytes(total)}</h2>
+      <p class="soft">${count ? html`Ticked: <b class="mag">${bytes(size)}</b> to delete, ${bytes(total - size)} stays.` : 'Nothing ticked yet: all of it stays.'}</p>
+      ${total > 0 && html`<div class="bar" role="img" aria-label=${`${bytes(size)} of ${bytes(total)} ticked to delete`}>${parts.map(([k, n, b, gone]) => html`<span key=${k} title=${`${n}: ${bytes(b)}`} data-gone=${gone} style=${{ flexGrow: b }}></span>`)}</div>`}</div>
     <p class="small soft">Tick what to delete from the disk. What would need you or the simulator to make again is not ticked.</p>
     <div class="row" role="group" aria-label="Choose quickly">
       <button type="button" disabled=${locked} onClick=${() => preset(some.filter((g) => g.key === 'temp').map((g) => g.key))}>Temporary files only</button>
@@ -61,7 +65,7 @@ export function Cleanup({ run, look, when }) {
         <span class="size small">${g.files ? html`<b>${bytes(g.size)}</b><span class="soft">${files(g.files)}</span>` : html`<span class="soft">empty</span>`}</span></label></li>`)}
       <li class="wholeflight"><label class="f ck"><input type="checkbox" disabled=${locked} checked=${whole} onChange=${(e) => { setWhole(e.target.checked); setSure(false); setDone(null); }} />
         <span class="what"><span class="name"><b>The whole flight</b><span class="badge">Important</span></span><span class="small soft">All of the above, the plan (story, route and shots) too, and its folder. It leaves the list of flights.</span></span>
-        <span class="size small"><b>${bytes(total)}</b></span></label></li></ul>
+        <span class="size small"><b>${bytes(total)}</b></span></label></li></ul></section>
     ${data.busy && html`<p class="bad withicon small"><${Icon} name="alert" /><span>${data.busy}</span></p>`}
     ${stage && (whole || on.includes('stage')) && !data.finished && html`<p class="bad withicon small"><${Icon} name="alert" /><span>Finish has not run yet: your own flight, saved before filming, was not put back in the simulator. Without it, it can't be.</span></p>`}
     ${err && html`<p class="bad" role="alert">${err}</p>`}
@@ -69,7 +73,7 @@ export function Cleanup({ run, look, when }) {
     ${!sure ? html`<div><button class="danger" disabled=${locked || !count} onClick=${() => { setSure(true); setDone(null); }}><${Icon} name="trash" />${whole ? 'Delete the whole flight' : count ? `Delete ${bytes(size)}` : 'Nothing chosen'}</button></div>`
       : html`<div class="confirm row" role="alertdialog" aria-labelledby="clean-sure"><p id="clean-sure"><b>${whole ? 'Delete the whole flight' : `Delete ${files(count)}, ${bytes(size)}`}?</b> This can't be undone.</p>
         <button class="danger" disabled=${busy} onClick=${go}><${Icon} name="trash" />${busy ? 'Deleting' : 'Yes, delete'}</button><button disabled=${busy} onClick=${() => setSure(false)}><${Icon} name="close" />Cancel</button></div>`}
-  </section>`;
+  </div>`;
 }
 
 /** The flight from scratch: what it made goes, and the conversation, so the steps start again from Invent. */
