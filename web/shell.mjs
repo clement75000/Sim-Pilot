@@ -1,6 +1,6 @@
 // The frame around every page: the side menu, the top bar, and what the app remembers about how it looks.
 import { html, useEffect, useState } from './vendor/preact-htm.mjs';
-import { call } from './editor.mjs';
+import { call, link } from './editor.mjs';
 import { Meter } from './usage.mjs';
 import { title } from './words.mjs';
 
@@ -176,6 +176,29 @@ function FullScreen() {
     onClick=${() => (on ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}><${Icon} name=${on ? 'windowed' : 'fullscreen'} /></button>`;
 }
 
+/** Whether Sim Pilot still answers. Every request tells; when none went out for a while, a ping asks. */
+function Connection() {
+  const [up, setUp] = useState(link.up);
+  useEffect(() => {
+    let timer;
+    const ask = () => call('GET', 'ping').catch(() => {});
+    const beat = () => {
+      if (!document.hidden && (!link.up || Date.now() - link.at > 5000)) ask();
+      timer = setTimeout(beat, link.up ? 5000 : 2000);
+    };
+    const back = () => { if (!document.hidden) ask(); };
+    link.listeners.add(setUp);
+    setUp(link.up);
+    beat();
+    addEventListener('online', back);
+    addEventListener('offline', ask);
+    document.addEventListener('visibilitychange', back);
+    return () => { clearTimeout(timer); link.listeners.delete(setUp); removeEventListener('online', back); removeEventListener('offline', ask); document.removeEventListener('visibilitychange', back); };
+  }, []);
+  const tip = up ? 'Connected to Sim Pilot' : 'Sim Pilot is not answering. Trying again…';
+  return html`<span class="conn" data-up=${up} role="status" title=${tip}><span class="light" aria-hidden="true"></span><span class="label" aria-hidden="true">${up ? 'Connected' : 'Not connected'}</span><span class="sr">${tip}</span></span>`;
+}
+
 const PAGES = [['flights', '#/', 'Flights'], ['usage', '#usage', 'Usage'], ['settings', '#settings', 'Settings']];
 
 /**
@@ -208,7 +231,7 @@ export function Shell({ page, run, crumbs, actions, meter = true, dense = false,
     <div class="frame">
       <header class="topbar"><button type="button" class="iconbtn menu" aria-label="Open the menu" aria-expanded=${open} onClick=${() => setOpen(true)}><${Icon} name="menu" /></button>
         <nav class="crumbs" aria-label="You are here"><ol>${crumbs.map(([name, href], i) => html`<li>${href ? html`<a href=${href}>${name}</a>` : html`<span aria-current=${i === crumbs.length - 1 ? 'page' : undefined}>${name}</span>`}</li>`)}</ol></nav>
-        <div class="actions">${actions}${meter && html`<span class="topmeter"><${Meter} /></span>`}<${FullScreen} /></div></header>
+        <div class="actions"><${Connection} />${actions}${meter && html`<span class="topmeter"><${Meter} /></span>`}<${FullScreen} /></div></header>
       <div class="content">${children}</div>
     </div></div>`;
 }

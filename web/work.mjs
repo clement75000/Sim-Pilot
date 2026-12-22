@@ -5,7 +5,7 @@ import { ClearPlan, Cleanup, Reset } from './clean.mjs';
 import { Ask } from './ideas.mjs';
 import { refresh, Usual, usedText } from './usage.mjs';
 import { Md } from './md.mjs';
-import { CopyButton, Head, Icon } from './shell.mjs';
+import { CopyButton, Fold, Head, Icon } from './shell.mjs';
 import { ft } from './words.mjs';
 
 export const STEP_ICONS = { invent: 'ai', film: 'video', review: 'eye', cut: 'cut', music: 'music', finish: 'flag', ask: 'chat' };
@@ -58,11 +58,15 @@ export function File({ run, f }) {
     <figcaption>${f.kind === 'text' ? html`<a href=${src} target="_blank" rel="noopener"><${Icon} name="open" />${f.path}</a>` : f.path} <span class="soft">${size(f.size)}</span></figcaption></figure>`;
 }
 
+const KINDS = [['video', 'Videos', 'video'], ['audio', 'Sound', 'music'], ['image', 'Pictures', 'image'], ['text', 'Texts', 'text']];
+
+/** What the flight made, a fold per kind: the first kind there is opens by itself, the others on a click. */
 export function Files({ run, work, look }) {
-  const files = work?.files ?? [], when = `${work?.turns.length}:${files.length}:${files[0]?.at ?? ''}`;
-  return html`<div class="filesets">${!files.length && html`<p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p>`}${[['video', 'Videos', 'video'], ['audio', 'Sound', 'music'], ['image', 'Pictures', 'image'], ['text', 'Texts', 'text']].map(([k, n, icon]) => {
+  const files = work?.files ?? [], first = KINDS.find(([k]) => files.some((f) => f.kind === k))?.[0], when = `${work?.turns.length}:${files.length}:${files[0]?.at ?? ''}`;
+  return html`<div class="filesets">${!files.length && html`<p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p>`}${KINDS.map(([k, n, icon]) => {
     const some = files.filter((f) => f.kind === k);
-    return some.length > 0 && html`<section><${Head} icon=${icon}>${n}<//><div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div></section>`;
+    return some.length > 0 && html`<${Fold} key=${k} name=${n} icon=${icon} open=${k === first} meta=${`${some.length} file${some.length === 1 ? '' : 's'}, ${size(some.reduce((a, f) => a + (f.size || 0), 0))}`}>
+      <div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div><//>`;
   })}<${Cleanup} run=${run} look=${look} when=${when} /></div>`;
 }
 

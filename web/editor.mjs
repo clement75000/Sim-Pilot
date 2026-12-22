@@ -1,9 +1,21 @@
 // The scenario being edited: undo, saving, and the server's view of it.
+
+/** Whether Sim Pilot answers: every request tells, so the top bar can show it. */
+export const link = { up: true, at: 0, listeners: new Set() };
+const heard = (up) => {
+  link.at = Date.now();
+  if (up === link.up) return;
+  link.up = up;
+  for (const f of link.listeners) f(up);
+};
+
 export async function call(method, path, body) {
   let r;
   try {
     r = await fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    heard(true);
   } catch {
+    heard(false);
     throw Object.assign(new Error('Sim Pilot is not answering. Is it still running?'), { status: 0 });
   }
   const data = await r.json().catch(() => ({}));

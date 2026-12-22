@@ -26,8 +26,11 @@ export function Usage() {
     <p class="small soft note">Costs are Claude Code's own estimate at API prices, not a bill. With a Claude subscription, requests count against your plan's limits instead. With an API key, this is about what you pay.${open > 0 && ` ${open} request${open === 1 ? '' : 's'} still running or stopped early: only tokens are known for ${open === 1 ? 'it' : 'them'}.`}</p>
     <section class="panel stack"><${Head} icon="gauge">Your plan's limits<//>
       ${extra && html`<p class="bad withicon"><${Icon} name="alert" /><b>You are on extra usage now, which is billed on top of your plan.</b></p>`}
-      ${!limits.length ? html`<p class="soft">Known after the next request. Claude Code reports them for subscriptions only.</p>` : html`<div class="limits">${limits.map((l) => { const p = share(l); return html`<div class="limit"><div class="head"><h3>${LIMITS[l.kind] ?? title(l.kind)}</h3><span class=${`small ${l.status === 'rejected' ? 'bad' : 'soft'}`}>${l.status === 'rejected' ? 'Reached' : p === null ? 'Not near the limit' : html`<b class=${p >= 90 ? 'bad' : ''}>${p}% used</b>`}${l.resets ? `, starts again ${when(l.resets)}` : ''}</span></div>
-        ${p !== null && html`<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label=${`${p}% used`}><rect width="100" height="4" rx="2" fill="var(--line)" /><rect width=${Math.min(100, p)} height="4" rx="2" fill=${p >= 90 ? 'var(--bad)' : 'var(--mag)'} /></svg>`}</div>`; })}</div>`}
+      ${!limits.length ? html`<p class="soft">Known after the next request. Claude Code reports them for subscriptions only.</p>` : html`<div class="limits">${limits.map((l) => { const p = share(l), hit = l.status === 'rejected' || p >= 90; return html`<div class="limit">
+        <h3>${LIMITS[l.kind] ?? title(l.kind)}</h3>
+        <svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label=${p === null ? 'Not known' : `${p}% used`}><rect width="100" height="4" rx="2" fill="var(--line)" />${p !== null && html`<rect width=${Math.min(100, p)} height="4" rx="2" fill=${hit ? 'var(--bad)' : 'var(--mag)'} />`}</svg>
+        <b class=${`pct ${hit ? 'bad' : ''}`}>${l.status === 'rejected' ? 'Reached' : p === null ? '–' : `${p}%`}</b>
+        <span class="small soft" title=${l.resets ? `Starts again ${when(l.resets)}` : ''}>${l.resets ? `in ${until(l.resets)}` : ''}</span></div>`; })}</div>`}
       ${limits.length > 0 && html`<p class="small soft">As of ${when(Math.max(...limits.map((l) => l.at)))}. Use outside this app counts too, and shows after the next request here.</p>`}</section>
     ${table('By step', 'play', group((r) => r.step), (k) => NAMES[k] ?? k, true)}
     <div class="pair">
@@ -37,6 +40,8 @@ export function Usage() {
   </div><//>`;
 }
 
+/** How long until a time: 4h 23m, 5d 2h, 12m. */
+const until = (t) => { const m = Math.max(1, Math.round((t - Date.now() / 1000) / 60)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d}d${h % 24 ? ` ${h % 24}h` : ''}` : h ? `${h}h ${m % 60}m` : `${m}m`; };
 const ago = (t) => { const s = Date.now() / 1000 - t; return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
 const clockAt = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 

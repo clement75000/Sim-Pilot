@@ -445,6 +445,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         app, (name, _, run) = self.app, path.partition("/")
         run = urllib.parse.unquote(run)
         match (self.command, name, bool(run)):
+            case ("GET", "ping", False):  # the page's heartbeat: is the app still there?
+                return {"ok": True}
             case ("GET", "runs", False):
                 return {"runs": app.runs.list(), "history": app.runs.history(), "folder": app.runs.root}
             case ("POST", "runs", False):

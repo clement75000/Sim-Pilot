@@ -32,7 +32,8 @@ def end(say, block=None, **more):
 
 
 send({"type": "system", "subtype": "init"})
-send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour", "utilization": 0.42, "resetsAt": int(time.time()) + 7200}})
+send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour", "utilization": 0.42, "resetsAt": int(time.time()) + 7200,
+                                                            "unifiedWindows": {"seven_day": {"utilization": 0.21, "resetsAt": int(time.time()) + 86400, "status": "allowed"}}}})
 if "--json-schema" in args:
     time.sleep(float(os.environ.get("FAKE_WAIT", "0")))
     change = lambda path, v: {"op": "set", "path": path, "json": json.dumps(v)}
