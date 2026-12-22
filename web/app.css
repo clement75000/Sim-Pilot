@@ -61,7 +61,9 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .stripscroll{overflow-x:auto;overscroll-behavior-x:contain}
 .strip{display:block;touch-action:pan-x}
 .strip text,.map text{font:13px B612,Verdana,sans-serif;fill:var(--ink)}.strip .b,.map .b{font-weight:700}.strip .s{fill:var(--soft)}
-.zoom{position:absolute;right:12px;top:8px;display:flex;gap:4px}
+.stripbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 12px}.stripbar .segments label{min-height:36px;padding:0 12px}.stripbar .iconbtn{min-height:40px;width:40px}
+@media(max-width:480px){.stripbar>b{display:none}.stripbar{gap:6px 8px;padding-inline:8px}.stripbar .segments label{padding:0 10px}}
+.stripbox[data-mode=hidden]{background:var(--page)}.zoom{display:flex;gap:4px;margin-left:auto}
 .wp{cursor:ns-resize;touch-action:none}.shot{cursor:ew-resize;touch-action:none}.leg{cursor:pointer}
 .strip :focus-visible,.map :focus-visible{outline:3px solid var(--mag);outline-offset:-2px}
 .status{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line);min-height:62px}
@@ -104,7 +106,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .found button{box-shadow:none;font-weight:400;width:100%;justify-content:flex-start;text-align:left;border-color:var(--line);border-radius:0;margin-top:-1px}
 details summary{cursor:pointer;min-height:32px}
 @media(max-width:1000px){.body,.body.shots,.body.flight{grid-template-columns:minmax(0,1fr)}.mapbox{position:static}}
-@media(max-width:560px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.shotlist button.pick{grid-template-columns:76px minmax(0,1fr)}.shotlist .x{grid-column:2;font-weight:400}.zoom{position:static;padding:6px 12px;justify-content:flex-end}.tabs button{padding-inline:10px}.wps li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:560px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.shotlist button.pick{grid-template-columns:76px minmax(0,1fr)}.shotlist .x{grid-column:2;font-weight:400}.tabs button{padding-inline:10px}.wps li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 /* work and files */
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
 button.stop:disabled{opacity:.65}

@@ -53,6 +53,8 @@ function Runs() {
         ${shown.length > 0 && html`<ul class=${prefs.view === 'list' ? 'panel list' : 'cardgrid'}>${shown.map((r) => html`<${FlightCard} key=${r.id} r=${r} copy=${startCopy} />`)}</ul>`}</main></div><//>`;
 }
 
+// The timeline edits heights and shot times, so it sits above the tabs that do; also during a preview or a flight.
+const TIMELINE = ['flight', 'shots'];
 const TABS = [['work', 'Make it', 'play'], ['story', 'Story', 'story'], ['scene', 'Scene', 'scene'], ['flight', 'Flight', 'route'], ['shots', 'Shots', 'camera'], ['files', 'Files', 'folder']];
 const SAVED = { saved: 'Saved', waiting: 'Saving', saving: 'Saving', failed: 'Not saved, trying again', conflict: 'Not saved' };
 const SAVED_ICON = { saved: 'check', waiting: 'cloud', saving: 'cloud', failed: 'alert', conflict: 'alert' };
@@ -109,7 +111,7 @@ function Plan({ run }) {
     ${ed.offline && html`<div class="conflict bad row" role="alert"><${Icon} name="alert" /><p>${ed.offline}</p></div>`}
     ${question && tab !== 'work' && html`<div class="conflict row" role="status"><${Icon} name="chat" /><p>${question}</p><button onClick=${() => setTab('work')}><${Icon} name="chat" />Answer</button></div>`}
     ${preview && html`<div class="conflict row" role="status"><${Icon} name="eye" /><p>Preview: <b>${preview.title}</b>. Nothing is changed yet.</p><button onClick=${() => setPreview(null)}><${Icon} name="back" />Back to mine</button></div>`}
-    <${Strip} ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />
+    ${(TIMELINE.includes(tab) || preview || ed.plane) && html`<${Strip} ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`}
     <${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />
     ${planning && html`<div class="status">${!r ? html`<ul><li>Working out the flight</li></ul>` : bad.length ? html`<ul>${shown.map((p) => html`<li class="withicon bad"><${Icon} name="alert" /><button onClick=${() => goTo(p)}>${p.message}</button></li>`)}
         ${bad.length > 3 && html`<li><button style=${{ color: 'var(--ink)' }} aria-expanded=${all} onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show ${bad.length - 3} more`}</button></li>`}</ul>`
