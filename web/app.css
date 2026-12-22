@@ -202,6 +202,10 @@ button.iconbtn,.iconbtn{width:44px;padding:0;flex:none}
 @media(hover:hover){.crumbs a:hover{color:var(--ink);text-decoration:underline}}
 .crumbs li:last-child{overflow:hidden}.crumbs li:last-child span{font-weight:700;font-size:17px;overflow:hidden;text-overflow:ellipsis}
 .actions{display:flex;align-items:center;gap:8px;flex:none}
+.conn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;font-size:14px;color:var(--soft);white-space:nowrap}
+.conn .light{width:10px;height:10px;border-radius:50%;background:var(--good);flex:none}
+.conn[data-up=false]{color:var(--bad);font-weight:700}.conn[data-up=false] .light{background:var(--bad);animation:pulse .9s ease-in-out infinite alternate}
+.conn .label{display:none}.conn[data-up=false] .label{display:inline}
 .topmeter{display:none}.shell[data-nav=rail] .topmeter{display:contents}
 .content{position:relative;flex:1;min-width:0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain}.content:focus-visible{outline-offset:-3px}
 .saved{white-space:nowrap;display:inline-flex;align-items:center;gap:6px}.saved .icon{width:16px;height:16px}.wide-only{display:contents}

@@ -147,6 +147,8 @@ class Served(unittest.TestCase):
 
     def test_only_the_page_gets_in(self):
         self.assertEqual(self.ask("GET", "/api/runs", Cookie=None)[0], 401)
+        self.assertEqual(self.ask("GET", "/api/ping")[:2], (200, {"ok": True}))
+        self.assertEqual(self.ask("GET", "/api/ping", Cookie=None)[0], 401)
         self.assertEqual(self.ask("GET", "/api/runs", Host="evil.example")[0], 403)
         self.assertEqual(self.ask("POST", "/api/runs", {"name": "a"}, Origin="http://evil.example")[0], 403)
         self.assertEqual(self.ask("POST", "/api/runs", {"name": "a"}, **{"Content-Type": "text/plain"})[0], 415)
