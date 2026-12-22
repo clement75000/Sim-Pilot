@@ -3,6 +3,7 @@ import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { reorder } from './editor.mjs';
 import { clock, cueName, ft, legName } from './words.mjs';
 import { useWidth } from './parts.mjs';
+import { Icon } from './shell.mjs';
 
 const TOP = 34, BASE = 214, H = 330;
 
@@ -119,6 +120,6 @@ export function Strip({ ed, sel, select }) {
       ${picked ? html`<text class="b" x=${Math.max(16, Math.min(X(picked.t0 ?? picked.want ?? 0), W - 330))} y="318">${sc.shots[shotSel]?.name}, ${sc.shots[shotSel]?.cue ? cueName(sc.shots[shotSel].cue).replace(/^./, (c) => c.toLowerCase()) : 'when the camera is free'}${sc.shots[shotSel]?.delaySec ? ` + ${sc.shots[shotSel].delaySec} s` : ''}</text>`
         : Array.from({ length: Math.floor(total / minutes) + 1 }, (_, k) => html`<text class="s" x=${X(k * minutes)} y="318" text-anchor=${k ? 'middle' : 'start'}>${k ? `${(k * minutes) / 60} min` : 'Start'}</text>`)}
     </svg></div>
-    <div class="zoom"><button class="square" aria-label="Zoom out" disabled=${zoom <= 1} onClick=${() => setZoom(Math.max(1, zoom / 1.6))}>−</button>
-      <button class="square" aria-label="Zoom in" disabled=${zoom > 9} onClick=${() => setZoom(zoom * 1.6)}>+</button></div></div>`;
+    <div class="zoom"><button class="iconbtn" aria-label="Zoom out" title="Zoom out" disabled=${zoom <= 1} onClick=${() => setZoom(Math.max(1, zoom / 1.6))}><${Icon} name="minus" /></button>
+      <button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${zoom > 9} onClick=${() => setZoom(zoom * 1.6)}><${Icon} name="plus" /></button></div></div>`;
 }

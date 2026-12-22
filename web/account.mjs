@@ -3,7 +3,7 @@ import { html, useEffect, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { LAYERS } from './map.mjs';
 import { Num } from './parts.mjs';
-import { Fold, Segments, Shell, usePrefs, setPref, useRuns } from './shell.mjs';
+import { CopyField, Fold, Head, Icon, Segments, Shell, usePrefs, setPref, useRuns } from './shell.mjs';
 import { all, current, LIMITS, MODEL_NAMES, modelName, money, NAMES, refresh, share, sum, tell, tokens, useUsage, when } from './usage.mjs';
 import { title } from './words.mjs';
 
@@ -17,22 +17,22 @@ export function Usage() {
   const group = (key) => Object.entries(Object.groupBy(d.rows, key)).map(([k, rows]) => [k, sum(rows)]).sort((a, b) => b[1].cost - a[1].cost);
   const models = {};
   for (const r of d.rows) for (const [m, v] of Object.entries(r.models)) { const x = (models[m] ??= { n: 0, cost: 0, tokens: { in: 0, out: 0, read: 0, write: 0 } }); x.n++; x.cost += v.cost; for (const k in x.tokens) x.tokens[k] += v[k]; }
-  const table = (name, rows, label, open) => rows.length > 0 && html`<${Fold} name=${name} open=${open} meta=${`${rows.length} row${rows.length === 1 ? '' : 's'}, ${money(rows.reduce((a, [, s]) => a + s.cost, 0))}`}>
+  const table = (name, icon, rows, label, open) => rows.length > 0 && html`<${Fold} name=${name} icon=${icon} open=${open} meta=${`${rows.length} row${rows.length === 1 ? '' : 's'}, ${money(rows.reduce((a, [, s]) => a + s.cost, 0))}`}>
     <div class="scroll" tabindex="0" role="region" aria-label=${name}><table><thead><tr><th></th><th>Requests</th><th>Cost</th><th>New input</th><th>From cache</th><th>Output</th></tr></thead>
     <tbody>${rows.map(([k, s]) => html`<tr><th scope="row">${label(k)}</th><td>${s.n}</td><td><b>${s.known === false ? 'not known' : money(s.cost)}</b></td><td>${tokens(s.tokens.in + s.tokens.write)}</td><td>${tokens(s.tokens.read)}</td><td>${tokens(s.tokens.out)}</td></tr>`)}</tbody></table></div><//>`;
   const limits = current(d), extra = limits.some((l) => l.extra), open = d.rows.filter((r) => r.cost === null).length;
-  return html`<${Shell} page="usage" crumbs=${[['Usage']]} actions=${html`<a class="button" href="#settings">Models and limits</a>`} meter=${false}><div class="page usage">
-    <section class="totals" aria-label="Spent">${[['Today', day], ['Last 7 days', week], ['Everything', 0]].map(([n, from]) => { const s = sum(d.rows.filter((r) => r.at >= from)); return html`<div class="panel stat"><h2>${n}</h2><p class="big">${money(s.cost)}</p><p class="small soft">${tokens(all(s.tokens))} tokens in ${s.n} request${s.n === 1 ? '' : 's'}</p></div>`; })}</section>
+  return html`<${Shell} page="usage" crumbs=${[['Usage']]} actions=${html`<a class="button" href="#settings"><${Icon} name="settings" /><span class="label">Models and limits</span></a>`} meter=${false}><div class="page usage">
+    <section class="totals" aria-label="Spent">${[['Today', day, 'clock'], ['Last 7 days', week, 'date'], ['Everything', 0, 'usage']].map(([n, from, icon]) => { const s = sum(d.rows.filter((r) => r.at >= from)); return html`<div class="panel stat"><${Head} icon=${icon}>${n}<//><p class="big">${money(s.cost)}</p><p class="small soft">${tokens(all(s.tokens))} tokens in ${s.n} request${s.n === 1 ? '' : 's'}</p></div>`; })}</section>
     <p class="small soft note">Costs are Claude Code's own estimate at API prices, not a bill. With a Claude subscription, requests count against your plan's limits instead. With an API key, this is about what you pay.${open > 0 && ` ${open} request${open === 1 ? '' : 's'} still running or stopped early: only tokens are known for ${open === 1 ? 'it' : 'them'}.`}</p>
-    <section class="panel stack"><h2>Your plan's limits</h2>
-      ${extra && html`<p class="bad"><b>You are on extra usage now, which is billed on top of your plan.</b></p>`}
+    <section class="panel stack"><${Head} icon="gauge">Your plan's limits<//>
+      ${extra && html`<p class="bad withicon"><${Icon} name="alert" /><b>You are on extra usage now, which is billed on top of your plan.</b></p>`}
       ${!limits.length ? html`<p class="soft">Known after the next request. Claude Code reports them for subscriptions only.</p>` : html`<div class="limits">${limits.map((l) => { const p = share(l); return html`<div class="limit"><div class="head"><h3>${LIMITS[l.kind] ?? title(l.kind)}</h3><span class=${`small ${l.status === 'rejected' ? 'bad' : 'soft'}`}>${l.status === 'rejected' ? 'Reached' : p === null ? 'Not near the limit' : html`<b class=${p >= 90 ? 'bad' : ''}>${p}% used</b>`}${l.resets ? `, starts again ${when(l.resets)}` : ''}</span></div>
         ${p !== null && html`<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label=${`${p}% used`}><rect width="100" height="4" rx="2" fill="var(--line)" /><rect width=${Math.min(100, p)} height="4" rx="2" fill=${p >= 90 ? 'var(--bad)' : 'var(--mag)'} /></svg>`}</div>`; })}</div>`}
       ${limits.length > 0 && html`<p class="small soft">As of ${when(Math.max(...limits.map((l) => l.at)))}. Use outside this app counts too, and shows after the next request here.</p>`}</section>
-    ${table('By step', group((r) => r.step), (k) => NAMES[k] ?? k, true)}
+    ${table('By step', 'play', group((r) => r.step), (k) => NAMES[k] ?? k, true)}
     <div class="pair">
-    ${table('By flight', group((r) => r.run || ''), (k) => (k ? html`<a href=${`#/${encodeURIComponent(k)}`}>${title(k.replace(/^\d{4}-\d\d-\d\d-/, ''))}</a>` : 'Before a flight was chosen'), false)}
-    ${table('By model', Object.entries(models).sort((a, b) => b[1].cost - a[1].cost), modelName, false)}
+    ${table('By flight', 'flights', group((r) => r.run || ''), (k) => (k ? html`<a href=${`#/${encodeURIComponent(k)}`}>${title(k.replace(/^\d{4}-\d\d-\d\d-/, ''))}</a>` : 'Before a flight was chosen'), false)}
+    ${table('By model', 'ai', Object.entries(models).sort((a, b) => b[1].cost - a[1].cost), modelName, false)}
     </div>
   </div><//>`;
 }
@@ -48,27 +48,27 @@ function Devices() {
   const send = async (method, body) => { setBusy(true); setWhy(''); try { setV(await call(method, 'lan', body)); } catch (e) { setWhy(e.message); } setBusy(false); };
   if (!v) return null;
   if (v.remote) {
-    return html`<section class="panel"><h2>This device</h2>
+    return html`<section class="panel"><${Head} icon="device">This device<//>
       <${Row} name=${v.device.name} help="Paired with the computer that runs Sim Pilot. Forget it to pair again, or when you give the device away.">
-        <button type="button" disabled=${busy} onClick=${async () => { await call('POST', 'lan', { forget: true }).catch(() => {}); location.replace('/'); }}>Forget this device</button><//></section>`;
+        <button type="button" disabled=${busy} onClick=${async () => { await call('POST', 'lan', { forget: true }).catch(() => {}); location.replace('/'); }}><${Icon} name="forget" />Forget this device</button><//></section>`;
   }
   const code = v.code, digits = code ? `${code.digits.slice(0, 3)} ${code.digits.slice(3)}` : '';
-  return html`<section class="panel" id="devices"><h2>Other devices</h2>
+  return html`<section class="panel" id="devices"><${Head} icon="device">Other devices<//>
     ${why && html`<p class="bad" role="alert">${why}</p>`}
-    <${Row} name="Use Sim Pilot from other devices" help="A tablet or phone on the same network, such as one beside the simulator. Anyone you pair can do all you can here, Claude's steps included. Use it on a network you trust, such as your home: the connection is not encrypted.">
-      <${Segments} label="Other devices" value=${v.on ? 'on' : 'off'} set=${(x) => send('PUT', { on: x === 'on' })} options=${[['off', 'Off'], ['on', 'On']]} /><//>
+    <${Row} name="Use Sim Pilot from other devices" icon="power" help="A tablet or phone on the same network, such as one beside the simulator. Anyone you pair can do all you can here, Claude's steps included. Use it on a network you trust, such as your home: the connection is not encrypted.">
+      <${Segments} label="Other devices" value=${v.on ? 'on' : 'off'} set=${(x) => send('PUT', { on: x === 'on' })} options=${[['off', 'Off', 'power'], ['on', 'On', 'link']]} /><//>
     ${v.on && v.error && html`<p class="bad">${v.error}</p>`}
     ${v.running && html`
-      <${Row} name="Address" help="Open it on the device. Windows may first ask whether Python may use the network: allow it for private networks.">${v.addresses.length ? html`<ul class="addresses">${v.addresses.map((a) => html`<li><code class="path">${a}</code></li>`)}</ul>` : html`<p class="soft">This computer is on no network now.</p>`}<//>
-      <${Row} name="Pairing code" help=${code ? `For one device, until ${clockAt(code.until)}. After 5 wrong tries it stops working.` : 'Show a code, then type it on the device.'}>
-        <div class="paircode">${code && html`<output class="digits" aria-label=${`Pairing code ${code.digits.split('').join(' ')}`}>${digits}</output>`}<button type="button" disabled=${busy} onClick=${() => send('POST', { code: true })}>${code ? 'New code' : 'Show a code'}</button></div><//>`}
-    <${Row} name="Paired devices" help=${v.devices.length ? 'Removing one closes it out at once; it can pair again with a new code.' : 'None yet.'}>
-      ${v.devices.length > 0 && html`<ul class="devices">${v.devices.map((d) => html`<li key=${d.id}><div><b>${d.name}</b><p class="small soft">${d.ip}, last seen ${ago(d.seen)}</p></div><button type="button" disabled=${busy} aria-label=${`Remove ${d.name}`} onClick=${() => send('POST', { remove: d.id })}>Remove</button></li>`)}</ul>
-        ${v.devices.length > 1 && html`<button type="button" class="quiet" disabled=${busy} onClick=${() => send('POST', { remove: 'all' })}>Remove all</button>`}`}<//></section>`;
+      <${Row} name="Address" icon="link" help="Open it on the device. Windows may first ask whether Python may use the network: allow it for private networks.">${v.addresses.length ? html`<ul class="addresses">${v.addresses.map((a) => html`<li><${CopyField} text=${a} label=${`Copy ${a}`} /></li>`)}</ul>` : html`<p class="soft">This computer is on no network now.</p>`}<//>
+      <${Row} name="Pairing code" icon="key" help=${code ? `For one device, until ${clockAt(code.until)}. After 5 wrong tries it stops working.` : 'Show a code, then type it on the device.'}>
+        <div class="paircode">${code && html`<output class="digits" aria-label=${`Pairing code ${code.digits.split('').join(' ')}`}>${digits}</output>`}<button type="button" disabled=${busy} onClick=${() => send('POST', { code: true })}><${Icon} name=${code ? 'again' : 'key'} />${code ? 'New code' : 'Show a code'}</button></div><//>`}
+    <${Row} name="Paired devices" icon="device" help=${v.devices.length ? 'Removing one closes it out at once; it can pair again with a new code.' : 'None yet.'}>
+      ${v.devices.length > 0 && html`<ul class="devices">${v.devices.map((d) => html`<li key=${d.id}><${Icon} name="device" /><div><b>${d.name}</b><p class="small soft">${d.ip}, last seen ${ago(d.seen)}</p></div><button type="button" disabled=${busy} aria-label=${`Remove ${d.name}`} onClick=${() => send('POST', { remove: d.id })}><${Icon} name="trash" />Remove</button></li>`)}</ul>
+        ${v.devices.length > 1 && html`<button type="button" class="quiet" disabled=${busy} onClick=${() => send('POST', { remove: 'all' })}><${Icon} name="trash" />Remove all</button>`}`}<//></section>`;
 }
 
 /** One setting: its name and help on the left, the control on the right; stacked on narrow screens. */
-const Row = ({ name, help, children }) => html`<div class="setting"><div><h3>${name}</h3>${help && html`<p class="small soft">${help}</p>`}</div><div class="control">${children}</div></div>`;
+const Row = ({ name, icon, help, children }) => html`<div class="setting"><div><h3 class=${icon ? 'ih' : ''}>${icon && html`<${Icon} name=${icon} />`}<span>${name}</span></h3>${help && html`<p class="small soft">${help}</p>`}</div><div class="control">${children}</div></div>`;
 
 export function Settings() {
   const d = useUsage(), prefs = usePrefs(), { data } = useRuns(), [why, setWhy] = useState('');
@@ -79,20 +79,20 @@ export function Settings() {
   const picks = (k, label) => html`<select aria-label=${label} value=${d.prefs[k]} onChange=${(e) => save({ [k]: e.target.value })}>${d.models.map((m) => html`<option value=${m} selected=${m === d.prefs[k]}>${MODEL_NAMES[m]}</option>`)}</select>`;
   return html`<${Shell} page="settings" crumbs=${[['Settings']]}><div class="page settings">
     ${why && html`<p class="bad" role="alert">${why}</p>`}
-    <section class="panel"><h2>Appearance</h2>
-      <${Row} name="Theme" help="System follows your computer's light or dark mode."><${Segments} label="Theme" value=${prefs.theme} set=${(v) => setPref('theme', v)} options=${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} /><//>
-      <${Row} name="Side menu" help="On wide screens. Tablets show the narrow menu, phones open it with the menu key."><${Segments} label="Side menu" value=${prefs.nav} set=${(v) => setPref('nav', v)} options=${[['full', 'Wide'], ['rail', 'Narrow']]} /><//>
-      <${Row} name="Flights" help="How the list of flights is shown."><${Segments} label="Flights view" value=${prefs.view} set=${(v) => setPref('view', v)} options=${[['grid', 'Cards', 'grid'], ['list', 'List', 'list']]} /><//>
-      <${Row} name="Conversation" help="Show the conversation with Claude beside a flight, on wide screens."><${Segments} label="Conversation" value=${prefs.talk ? 'on' : 'off'} set=${(v) => setPref('talk', v === 'on')} options=${[['on', 'Shown'], ['off', 'Hidden']]} /><//></section>
-    <section class="panel"><h2>Claude</h2>
-      <${Row} name="Model for ideas" help="Small requests: concepts, stories, routes, shots, fixes, critic.">${picks('quick', 'Model for ideas')}<//>
-      <${Row} name="Most one idea may cost"><${Num} label="In dollars" value=${d.prefs.quick_cap ?? undefined} min=${0.05} max=${1000} step="0.05" empty placeholder="no limit" set=${(v) => save({ quick_cap: v ?? null })} /><//>
-      <${Row} name="Model for steps" help="The skill at work: it invents, films, reviews, cuts and scores.">${picks('model', 'Model for steps')}<//>
-      <${Row} name="Most one step may cost" help="Applies to Invent, Cut and Music. Filming, reviewing and finishing are never cut off, because the aircraft could be flying."><${Num} label="In dollars" value=${d.prefs.cap ?? undefined} min=${0.05} max=${1000} step="0.5" empty placeholder="no limit" set=${(v) => save({ cap: v ?? null })} /><//></section>
-    <section class="panel"><h2>Map</h2>
-      <${Row} name="Background" help="The terrain and street maps load tiles from OpenTopoMap or OpenStreetMap. No map loads nothing."><select aria-label="Map background" value=${map} onChange=${(e) => { setMap(e.target.value); try { localStorage.setItem('map', e.target.value); } catch { /* only for this visit */ } }}>${Object.entries(LAYERS).map(([k, l]) => html`<option value=${k} selected=${k === map}>${l.name}</option>`)}</select><//></section>
+    <section class="panel"><${Head} icon="palette">Appearance<//>
+      <${Row} name="Theme" icon="light" help="System follows your computer's light or dark mode."><${Segments} label="Theme" value=${prefs.theme} set=${(v) => setPref('theme', v)} options=${[['system', 'System', 'system'], ['light', 'Light', 'light'], ['dark', 'Dark', 'dark']]} /><//>
+      <${Row} name="Side menu" icon="menu" help="On wide screens. Tablets show the narrow menu, phones open it with the menu key."><${Segments} label="Side menu" value=${prefs.nav} set=${(v) => setPref('nav', v)} options=${[['full', 'Wide', 'expand'], ['rail', 'Narrow', 'collapse']]} /><//>
+      <${Row} name="Flights" icon="flights" help="How the list of flights is shown."><${Segments} label="Flights view" value=${prefs.view} set=${(v) => setPref('view', v)} options=${[['grid', 'Cards', 'grid'], ['list', 'List', 'list']]} /><//>
+      <${Row} name="Conversation" icon="chat" help="Show the conversation with Claude beside a flight, on wide screens."><${Segments} label="Conversation" value=${prefs.talk ? 'on' : 'off'} set=${(v) => setPref('talk', v === 'on')} options=${[['on', 'Shown', 'eye'], ['off', 'Hidden', 'hidden']]} /><//></section>
+    <section class="panel"><${Head} icon="ai">Claude<//>
+      <${Row} name="Model for ideas" icon="ai" help="Small requests: concepts, stories, routes, shots, fixes, critic.">${picks('quick', 'Model for ideas')}<//>
+      <${Row} name="Most one idea may cost" icon="gauge"><${Num} label="In dollars" value=${d.prefs.quick_cap ?? undefined} min=${0.05} max=${1000} step="0.05" empty placeholder="no limit" set=${(v) => save({ quick_cap: v ?? null })} /><//>
+      <${Row} name="Model for steps" icon="play" help="The skill at work: it invents, films, reviews, cuts and scores.">${picks('model', 'Model for steps')}<//>
+      <${Row} name="Most one step may cost" icon="gauge" help="Applies to Invent, Cut and Music. Filming, reviewing and finishing are never cut off, because the aircraft could be flying."><${Num} label="In dollars" value=${d.prefs.cap ?? undefined} min=${0.05} max=${1000} step="0.5" empty placeholder="no limit" set=${(v) => save({ cap: v ?? null })} /><//></section>
+    <section class="panel"><${Head} icon="map">Map<//>
+      <${Row} name="Background" icon="scene" help="The terrain and street maps load tiles from OpenTopoMap or OpenStreetMap. No map loads nothing."><select aria-label="Map background" value=${map} onChange=${(e) => { setMap(e.target.value); try { localStorage.setItem('map', e.target.value); } catch { /* only for this visit */ } }}>${Object.entries(LAYERS).map(([k, l]) => html`<option value=${k} selected=${k === map}>${l.name}</option>`)}</select><//></section>
     <${Devices} />
-    <section class="panel"><h2>Files</h2>
-      <${Row} name="Flights are saved in" help="The sim-pilot skill in Claude Code finds them there too. To use another repository, start the app with -Repo.">${data ? html`<code class="path">${data.folder}</code>` : html`<span class="soft">Looking</span>`}<//></section>
+    <section class="panel"><${Head} icon="folder">Files<//>
+      <${Row} name="Flights are saved in" icon="folder" help="The sim-pilot skill in Claude Code finds them there too. To use another repository, start the app with -Repo.">${data ? html`<${CopyField} text=${data.folder} label="Copy the folder" />` : html`<span class="soft">Looking</span>`}<//></section>
   </div><//>`;
 }

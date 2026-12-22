@@ -1,6 +1,7 @@
 // Claude's answers are Markdown. This turns the common parts of it into elements, never into raw HTML:
 // headings, paragraphs, bold, italic, code, lists, quotes, tables, rules and links.
 import { html } from './vendor/preact-htm.mjs';
+import { CopyButton } from './shell.mjs';
 
 const SAFE = /^(https?:\/\/|mailto:)/i;
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*|__[^_\n]+?__)|(\*[^*\s][^*\n]*?\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
@@ -53,7 +54,7 @@ function blocks(text) {
       const body = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) body.push(lines[i]);
       i++;
-      out.push(html`<pre><code>${body.join('\n')}</code></pre>`);
+      out.push(html`<div class="codeblock"><pre><code>${body.join('\n')}</code></pre><${CopyButton} text=${body.join('\n')} label="Copy the code" /></div>`);
       continue;
     }
     const h = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
