@@ -2,6 +2,7 @@ import { html, render, useEffect, useRef, useState } from './vendor/preact-htm.m
 import { Settings, Usage } from './account.mjs';
 import { call, Editor } from './editor.mjs';
 import { Ask, Concepts, Ideas, useIdeas } from './ideas.mjs';
+import { MapView } from './map.mjs';
 import { Flight, Scene, Shots, Story } from './sections.mjs';
 import { CopyField, Head, Icon, loadRuns, Segments, setPref, Shell, useMedia, usePrefs, useRuns } from './shell.mjs';
 import { Strip } from './strip.mjs';
@@ -122,6 +123,7 @@ function Plan({ run }) {
       <ul>${v.problems.map((p) => html`<li>${p}</li>`)}${v.notes.map((n) => html`<li class="small">${n}</li>`)}</ul></div>`}
     ${planning && r && (r.notes.length > 0 || heights.error) && html`<details class="notes"><summary><${Icon} name="info" />${r.notes.length + (heights.error ? 1 : 0)} thing${r.notes.length + (heights.error ? 1 : 0) === 1 ? '' : 's'} to know<${Icon} name="chevron" /></summary><ul>${heights.error && html`<li>Ground heights can't be fetched now, so the hatched parts are not checked against the terrain. It tries again by itself.</li>`}${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul></details>`}
     <div class="tabs" role="tablist">${TABS.map(([k, n, icon]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}><${Icon} name=${icon} />${n}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}</button>`; })}</div>
+    ${tab === 'work' && ed.plane && html`<section class="livemap" aria-label="The aircraft on the map"><${MapView} ed=${ed} sel=${null} select=${() => {}} addPoint=${() => {}} legIndex=${null} watch /></section>`}
     <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} />` : tab === 'files' ? html`<${Files} run=${run} work=${work} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>
     ${talk && html`<div id="talk" class="talkcol"><${Talk} run=${run} work=${work} look=${look} flush=${flush} close=${toggle} /></div>`}
     ${talk && !wide && html`<button type="button" class="talkscrim" tabindex="-1" aria-hidden="true" onClick=${toggle}></button>`}</div><//>`;
