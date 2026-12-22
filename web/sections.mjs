@@ -160,6 +160,19 @@ export function Flight({ ed, sel, select, ideas }) {
 // Shots ---------------------------------------------------------------------------------------------
 const LOOKS = { panel: 'Panel', left: 'Left', right: 'Right', up: 'Up', throttle: 'Throttle' };
 
+// What the plan says of shot n: ready, filmed with a problem, skipped, or filmed only if its moment happens.
+const STATUS = { ok: 'ready', fix: 'to fix', skip: 'skipped', maybe: 'only if it happens' };
+const MARK = { ok: '\u2713', fix: '!', skip: '\u00d7', maybe: '?' };
+const LABEL = { ok: 'Ready', fix: 'Has a problem to fix', skip: 'Would be skipped', maybe: 'Filmed only if its moment happens' };
+function shotStatus(r, n) {
+  const y = r?.shots?.[n];
+  if (!y) return null;
+  const bad = (r.problems ?? []).filter((p) => p.at === `shots[${n}]`);
+  const k = y.t0 === null ? (y.why === 'maybe' && !bad.length ? 'maybe' : 'skip') : bad.some((p) => p.code === 'wrong-moment') ? 'skip' : bad.length ? 'fix' : 'ok';
+  // Until the ground heights are in, a shot without a problem is not yet known to be ready.
+  return k === 'ok' && r.pending ? null : { k, bad, label: LABEL[k] };
+}
+
 export function Shots({ ed, sel, select, ideas }) {
   const sc = ed.scenario, r = ed.result, lib = ed.library, i = sel?.kind === 'shot' ? sel.i : -1, s = sc.shots[i];
   const cues = [...new Set((r?.cues ?? []).map((c) => c.cue))];
@@ -175,13 +188,18 @@ export function Shots({ ed, sel, select, ideas }) {
   for (const [k, t] of Object.entries(lib.takes)) (groups[t.source === 'this run' ? 'This run' : k.startsWith('epic-') ? 'Large scale' : t.source === 'Shot Director' ? 'Shot Director' : 'For one aircraft'] ??= []).push([k, `${t.title}, ${t.sec} s`]);
   const take = lib.takes[s?.take], t = r?.shots?.[i];
   const kinds = new Set(sc.shots.map((x) => x.take).filter(Boolean));
+  const status = (n) => shotStatus(r, n), counts = {};
+  for (let n = 0; n < sc.shots.length; n++) { const k = status(n)?.k; if (k) counts[k] = (counts[k] ?? 0) + 1; }
+  const here = s && status(i);
   return html`<div class="body shots"><div class="stack"><div class="row"><${Head} icon="camera">Shots, in filming order<//><span class="small soft push">${kinds.size} camera moves, ${[...kinds].filter((k) => k.startsWith('epic-')).length} large scale</span></div>
+      ${Object.keys(counts).length > 0 && html`<p class="tally small" role="status">${Object.keys(STATUS).filter((k) => counts[k]).map((k) => html`<span><span class=${`st ${k}`} aria-hidden="true">${MARK[k]}</span>${counts[k]} ${STATUS[k]}</span>`)}</p>`}
       <div class="row"><${Ask} ideas=${ideas} kind="shots" disabled=${!sc.legs.length}>Plan all the shots<//></div>
       ${!sc.shots.length && html`<p class="soft">Plan at least 14 different camera moves, 5 of them large scale. The cut keeps the best.</p>`}
-      <ol class="shotlist">${sc.shots.map((x, n) => { const y = r?.shots?.[n]; return html`<li key=${x.name || n}><button class="pick" aria-current=${n === i} onClick=${() => select({ kind: 'shot', i: n })}><span class=${y && y.t0 === null ? 'bad' : ''}>${y?.t0 != null ? clock(y.t0) : y ? 'skipped' : ''}</span><span>${x.name || 'No name'}</span><span class="x">${x.head ? "Pilot's seat" : lib.takes[x.take]?.title ?? (x.take || 'No camera move')}</span><span class="x small soft">${x.cue ? cueName(x.cue) : 'When the camera is free'}${x.delaySec ? ` + ${x.delaySec} s` : ''}</span></button></li>`; })}</ol>
+      <ol class="shotlist">${sc.shots.map((x, n) => { const y = r?.shots?.[n], st = status(n), why = st && st.k !== 'ok' && (st.bad[0]?.message ?? st.label); return html`<li key=${x.name || n}><button class="pick" aria-current=${n === i} aria-describedby=${why ? `why${n}` : null} onClick=${() => select({ kind: 'shot', i: n })}><span class="when">${st && html`<span class=${`st ${st.k}`} role="img" aria-label=${st.label} title=${st.label}>${MARK[st.k]}</span>`}<span class=${y && y.t0 === null ? 'bad' : ''}>${y?.t0 != null ? clock(y.t0) : y ? (y.why === 'maybe' ? 'maybe' : 'skipped') : ''}</span></span><span>${x.name || 'No name'}</span><span class="x">${x.head ? "Pilot's seat" : lib.takes[x.take]?.title ?? (x.take || 'No camera move')}</span><span class="x small soft">${x.cue ? cueName(x.cue) : 'When the camera is free'}${x.delaySec ? ` + ${x.delaySec} s` : ''}</span>${why && html`<span id=${`why${n}`} class=${`why small ${st.k === 'maybe' ? 'soft' : 'bad'}`}>${why}${st.bad.length > 1 ? ` (+${st.bad.length - 1} more)` : ''}</span>`}</button></li>`; })}</ol>
       <div class="row"><button onClick=${() => add(false)}><${Icon} name="camera" />Add a shot from outside</button><button onClick=${() => add(true)}><${Icon} name="seat" />Add a shot from the pilot's seat</button></div></div>
     <div class="stack">${!s ? html`<${Head} icon="camera">No shot selected<//><p class="soft">Choose one in the list or on the timeline. On the timeline, drag a shot sideways to change when it starts.</p>` : html`
       <div class="row"><${Head} icon=${s.head ? 'seat' : 'camera'}>Shot<//><button class="quiet push" onClick=${() => { ed.edit((x) => removeShot(x, i)); select(null); }}><${Icon} name="trash" />Remove shot</button></div>
+      ${here && here.k !== 'ok' && html`<div class=${`shotnote ${here.k}`} role="status"><p><span class=${`st ${here.k}`} aria-hidden="true">${MARK[here.k]}</span><b>${here.label}</b></p>${here.bad.length > 0 && html`<ul>${here.bad.map((p) => html`<li>${p.message}</li>`)}</ul>`}</div>`}
       <${Ask} ideas=${ideas} kind="shot" target=${i}>Other ideas for this shot<//>
       <${Text} key=${`n${i}`} label="Name" value=${s.name} set=${(v) => ed.edit((x) => renameShot(x, i, v), `shot-name-${i}`)} />
       ${s.head ? html`<${Num} key=${`s${i}`} label="Length, s" value=${s.sec} min=${2} max=${120} set=${(v) => edit((x) => { x.sec = v; }, 'sec')} />
