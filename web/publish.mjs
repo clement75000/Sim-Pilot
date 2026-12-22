@@ -115,14 +115,21 @@ function Holes({ list, values, setValues }) {
       <input value=${values[h.name] ?? ''} placeholder=${/LINK|URL/.test(h.name) ? 'https://' : ''} onInput=${(e) => put(h.name, e.target.value)} /></label>`)}</div></div>`;
 }
 
-/** The Publish tab. `ask`: sends a request to Claude, for a kit when there is none. */
-export function Publish({ run, when, ask, busy }) {
+/** What is left to post: each place a piece goes to and isn't ticked yet, and the placeholders still empty. */
+export const toPost = (kit, posted = kit.posted, values = kit.values) => ({
+  places: kit.pieces.reduce((a, p) => a + p.places.filter((x) => !posted[`${p.id}|${x}`]).length, 0),
+  holes: kit.placeholders.filter((h) => !values[h.name]?.trim()).length,
+});
+
+/** The Publish tab. `ask`: sends a request to Claude, for a kit when there is none. `left`: told what is left to post. */
+export function Publish({ run, when, ask, busy, left }) {
   const [kit, setKit] = useState(null), [why, setWhy] = useState(''), [values, setValues] = useState({}), [posted, setPosted] = useState({}), [remote, setRemote] = useState(false);
   const [read, reader] = useReader(run, values);
   useEffect(() => { call('GET', 'lan').then((v) => setRemote(!!v.remote), () => {}); }, []);
   useEffect(() => {
     call('GET', `publish/${encodeURIComponent(run)}`).then((k) => { setKit(k); setValues(k.values); setPosted(k.posted); setWhy(''); }, (e) => setWhy(e.message));
   }, [run, when]);
+  useEffect(() => { if (kit) left?.(kit.ready ? toPost(kit, posted, values) : null); }, [kit, posted, values]);
   const mark = async (piece, place, on, link = '', at) => {
     try { setPosted((await call('PUT', `publish/${encodeURIComponent(run)}`, { piece, place, posted: on, link })).posted); } catch (e) { setWhy(e.message); }
   };

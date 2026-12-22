@@ -61,7 +61,8 @@ made along the way stays under **Work files**.
   into every text you copy.
 - **Read the file** opens any copy file in the app, formatted. The whole file, each section and each block to paste
   have their own Copy key.
-- **Posted on…** keeps a tick, the date and an optional link for each place a piece is posted to.
+- **Posted on…** keeps a tick, the date and an optional link for each place a piece is posted to. The Publish
+  tab's badge counts the places left.
 
 The app never changes the copy files, and it uploads nothing: you post.
 
