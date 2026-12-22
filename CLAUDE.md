@@ -10,6 +10,7 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   - `claude.py` runs the skill's steps through Claude Code; `ideas.py` asks for proposals as data and tries them.
   - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill.
 - `web/`: Preact and htm without a build step. `editor.mjs` is the state (undo, saving, conflicts).
+- `.claude/settings.json`: enables the skill here, from the `claude-skills` marketplace.
 - `tests/`: `python -B -m unittest discover -s tests`. `fake_claude.py` stands in for Claude Code.
 
 ## Rules

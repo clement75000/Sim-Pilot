@@ -263,14 +263,14 @@ class Served(unittest.TestCase):
 
     def test_finds_the_copy_in_vs_code(self):
         name = "claude.exe" if os.name == "nt" else "claude"
-        self.assertIsNone(claude.from_editor(self.tmp.name))
+        self.assertIsNone(skill.from_editor(self.tmp.name))
         for version in ("2.1.9", "2.1.120"):
             folder = os.path.join(self.tmp.name, ".vscode", "extensions", f"anthropic.claude-code-{version}-win32-x64", "resources", "native-binary")
             os.makedirs(folder)
             with open(os.path.join(folder, name), "w"):
                 pass
             os.chmod(os.path.join(folder, name), 0o755)
-        self.assertIn("2.1.120", claude.from_editor(self.tmp.name))
+        self.assertIn("2.1.120", skill.from_editor(self.tmp.name))
 
     def test_changes_that_make_no_sense_are_refused(self):
         A, sc = ideas.apply, {"legs": [1, 2], "a": {}}

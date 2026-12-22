@@ -45,8 +45,8 @@ if (-not $Repo) {
     $last = $null
     try { $last = (Get-Content -LiteralPath (Join-Path $data 'settings.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).repo } catch { $last = $null }
     if (-not $last -or -not (Test-Path -LiteralPath $last -PathType Container)) {
-        $Repo = (Read-Host 'Folder of the repository you use the sim-pilot skill in').Trim().Trim('"')
-        if (-not $Repo) { Stop-WithMessage 'No folder was given.' }
+        $Repo = (Read-Host 'Folder of the repository to keep the flights in (Enter for this one)').Trim().Trim('"')
+        if (-not $Repo) { $Repo = $PSScriptRoot }
     }
 }
 

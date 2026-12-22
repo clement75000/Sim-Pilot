@@ -16,8 +16,8 @@ Claude Code does the work behind them, with your own account.
 ## Start
 
 You need Windows with the simulator for filming (planning works anywhere), Python 3.10 or later, and
-[Claude Code](https://code.claude.com/docs), signed in once: the `claude` command, or else its VS Code extension. The `media` plugin of Claude-Skills must be installed, or
-checked out next to this folder. There is nothing else to install.
+[Claude Code](https://code.claude.com/docs), signed in once: the `claude` command, or else its VS Code extension. The skill comes from the `media` plugin of Claude-Skills:
+the app offers to install it when it is missing.
 
 On Windows, in PowerShell, from this folder:
 
@@ -25,7 +25,8 @@ On Windows, in PowerShell, from this folder:
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-The first time, it asks for the repository you use the skill in, and the app remembers it. To choose another one, add
+The first time, it asks which repository to keep the flights in (Enter for this one, where git ignores them), and the
+app remembers it. To choose another one, add
 `-Repo <folder>`. If the skill isn't found, add `-Skill <folder of the sim-pilot skill>`. The app opens in your browser,
 and Ctrl+C stops it. Once the repository is known, a double-click on `sim-pilot.cmd` starts the app too.
 

@@ -34,7 +34,16 @@ def main():
             skill.choose(o.skill)
         skill.find()
     except skill.NoSkill as e:
-        sys.exit(str(e))
+        claude = skill.find_claude()
+        if o.skill or os.environ.get("SIM_PILOT_SKILL") or not claude or not sys.stdin or not sys.stdin.isatty():
+            sys.exit(str(e))
+        print("The sim-pilot skill is not on this computer yet. It is in the media plugin of github.com/clement75000/Claude-Skills.")
+        if input("Install it now with Claude Code? [Y/n] ").strip().lower() not in ("", "y", "yes"):
+            sys.exit(str(e))
+        print("Installing...", flush=True)
+        wrong = skill.install(claude, HERE)
+        if wrong:
+            sys.exit(f"The skill could not be installed: {wrong}")
     from simpilot import server, store
     memory = os.path.join(store.data_folder(), "settings.json")
     try:
