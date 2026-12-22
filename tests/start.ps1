@@ -2,7 +2,7 @@
 param([string]$Shell = 'powershell')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$temp = Join-Path ([IO.Path]::GetTempPath()) "sim pilot $PID"
+$temp = Join-Path ([IO.Path]::GetTempPath()) "sim pilot $([guid]::NewGuid())"
 $repo = Join-Path $temp 'my repo'
 New-Item -ItemType Directory $repo | Out-Null
 $env:SIM_PILOT_DATA = Join-Path $temp 'data'
