@@ -176,12 +176,19 @@ function FullScreen() {
     onClick=${() => (on ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}><${Icon} name=${on ? 'windowed' : 'fullscreen'} /></button>`;
 }
 
-/** Whether Sim Pilot still answers. Every request tells; when none went out for 5 s, a ping asks (every 2 s while it is down). */
+/**
+ * Whether Sim Pilot still answers. Every request tells; when none answered for 5 s, a ping asks (every 2 s while it is
+ * down). The ping gives up after 4 s: from another device a lost computer hangs requests rather than refusing them.
+ */
 function Connection() {
   const [up, setUp] = useState(link.up);
   useEffect(() => {
-    let timer;
-    const ask = () => call('GET', 'ping').catch(() => {});
+    let timer, asking = false;
+    const ask = () => {
+      if (asking) return;
+      asking = true;
+      call('GET', 'ping', undefined, { wait: 4000 }).catch(() => {}).finally(() => { asking = false; });
+    };
     const beat = () => {
       if (!document.hidden && (!link.up || Date.now() - link.at > 5000)) ask();
       timer = setTimeout(beat, 2000);

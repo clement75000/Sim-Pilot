@@ -9,10 +9,11 @@ const heard = (up) => {
   for (const f of link.listeners) f(up);
 };
 
-export async function call(method, path, body) {
+/** `wait`: ms before giving up, for a request that must answer fast. Others wait as long as they need. */
+export async function call(method, path, body, { wait } = {}) {
   let r;
   try {
-    r = await fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    r = await fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body), signal: wait ? AbortSignal.timeout(wait) : undefined });
     heard(true);
   } catch {
     heard(false);
