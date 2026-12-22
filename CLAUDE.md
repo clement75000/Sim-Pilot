@@ -24,3 +24,14 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
 - Costs of a continued session are running totals: take the difference (`claude.usage`).
 - Tests must not call the real Claude Code or the network.
 - Never commit secrets, email addresses or local paths. Conventional Commits with a scope (`feat(plan): …`).
+
+## Git workflow
+
+When asked to commit, ship or merge, follow every step without asking again:
+
+1. Never commit on `master`: branch first (`feat/…`, `fix/…`, `docs/…`).
+2. Commit all changes, one commit per concern; run the tests before.
+3. Push and open a pull request into `master` with `gh pr create`: what changes, and how it was tested.
+4. Wait for the CI checks (`gh pr checks --watch`); fix any failure on the branch.
+5. Merge with a merge commit, deleting the branch: `gh pr merge --merge --delete-branch`.
+6. Switch back to `master`, pull, and delete the local branch if it is still there (`git branch -d <branch>`).
