@@ -1,0 +1,334 @@
+"""python -B -m unittest discover -s tests"""
+import copy
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import helpers as h
+from simpilot import claude, ideas, plan, server, skill, store
+
+
+class Planning(unittest.TestCase):
+    def test_a_complete_scenario_has_no_problems(self):
+        r = h.assess(h.scenario())
+        self.assertEqual(r["problems"], [])
+        self.assertTrue(all(s["t0"] is not None for s in r["shots"]))
+        self.assertFalse(r["pending"])
+
+    def test_the_skills_own_check_passes_it_too(self):
+        """Without a simulator it can only note what it could not check; with one of ours, it checks the runways."""
+        SC, s = plan.SC, h.scenario()
+
+        class Sim:
+            def __init__(self, *_): pass
+            def airport(self, icao): return h.airport()
+            def close(self): pass
+
+        old = SC.Sim, SC.ground_heights, SC.LEDGER
+        SC.Sim, SC.ground_heights, SC.LEDGER = Sim, lambda pts: h.hills([p[:2] for p in pts]), "no-such-file"
+        try:
+            bad, notes = SC.check(s)
+        finally:
+            SC.Sim, SC.ground_heights, SC.LEDGER = old
+        self.assertEqual(bad, [])
+
+    def test_low_waypoint_climb_and_unchecked_parts(self):
+        s = h.scenario()
+        s["legs"][1]["points"][1]["alt_ft"] = 3500
+        self.assertIn("terrain", h.codes(h.assess(s)))
+        s["legs"][1]["points"][1]["alt_ft"] = 9000
+        self.assertIn("climb", h.codes(h.assess(s)))
+        s = h.scenario()  # what scenario.py doesn't look at: the first waypoint, and a straight leg
+        s["legs"][1]["points"][0]["alt_ft"] = 1700
+        self.assertIn(("terrain", "legs[1].points[0]"), [(p["code"], p["at"]) for p in h.assess(s)["problems"]])
+        s = h.scenario()
+        s["legs"].insert(2, {"do": "hold", "sec": 200, "heading": 60, "alt_ft": 2200})
+        self.assertIn("legs[2]", [p["at"] for p in h.assess(s)["problems"] if p["code"] == "terrain"])
+
+    def test_shots(self):
+        s = h.scenario()
+        s["shots"][8]["cue"] = "wp-Seefled"
+        bad = [p for p in h.assess(s)["problems"] if p["code"] == "unknown-cue"]
+        self.assertIn("wp-Seefeld", bad[0]["message"])
+        s = h.scenario()
+        s["shots"][1]["delaySec"] = 5
+        self.assertIn("too-late", h.codes(h.assess(s)))
+        s = h.scenario()
+        s["shots"][0]["take"] = "epic-threshold"  # ground only, in the climb
+        self.assertIn("wrong-moment", h.codes(h.assess(s)))
+
+    def test_every_leg_sends_the_cues_the_pilot_sends(self):
+        """The pilot's own phases, flown by the skill's fake aircraft, against what the timeline says."""
+        sys.path.insert(0, os.path.join(skill.find(), "scripts"))
+        import test_pilot as T
+        e = T.S.runway_ends(T.airport())[0]
+        lat, lon = T.S.along(e["lat"], e["lon"], 90, 30)
+        legs = [{"do": "takeoff", "airport": "TEST", "runway": "09"}, {"do": "circuit", "airport": "TEST", "runway": "09"}, {"do": "land", "airport": "TEST", "runway": "09"}]
+        _, cues, _, trace = T.fly(T.Fake(lat, lon, 301.17, 90, 0), legs)
+        s = {**h.scenario(), "legs": legs, "start": {"at": "runway", "airport": "TEST", "runway": "09"}}
+        r = plan.assess(s, h.takes(), lambda i: T.airport(), lambda pts: [300.0] * len(pts))
+        mine = {c["cue"]: c["t"] for c in r["cues"]}
+        self.assertEqual(set(cues), set(mine) - {"plan-end"})
+        self.assertAlmostEqual(r["seconds"], trace[-1][0]["t"], delta=0.35 * r["seconds"])
+
+    def test_all_legs_and_starts_without_an_airport(self):
+        s = h.scenario()
+        s["legs"] = [{"do": "taxi", "airport": "XXXX", "to": "26"}, {"do": "takeoff", "airport": "XXXX", "runway": "26"}, {"do": "hold", "sec": 60},
+                     {"do": "orbit", "lat": 47.3, "lon": 11.3, "radius_m": 900, "alt_ft": 5000}, {"do": "circuit", "airport": "XXXX", "runway": "26"},
+                     {"do": "land", "airport": "XXXX", "runway": "26", "stop": False}, {"do": "taxi", "airport": "XXXX", "to": "parking", "index": 2}]
+        for start in ({"at": "parking", "airport": "XXXX", "index": 1}, {"at": "final", "airport": "XXXX", "runway": "26"}, {"at": "air", "lat": 47, "lon": 11, "alt_ft": 5000, "heading": 0}, {}):
+            r = h.assess({**s, "start": start})
+            self.assertGreater(r["seconds"], 300)
+            self.assertTrue(any("Get it from the simulator" in n["message"] for n in r["notes"]))
+
+    def test_unfinished_and_wrong_scenarios_never_raise(self):
+        for change in ({}, {"legs": [{"do": "teleport"}]}, {"legs": [{"do": "route", "points": [{"name": "x"}]}]}, {"legs": [{"do": "orbit", "lat": "a", "lon": 1, "radius_m": 2}]},
+                       {"aircraft": "ufo"}, {"shots": [{}]}, {"legs": [{"do": "hold", "sec": 5, "kt": "fast"}], "start": {"at": "air", "lat": 1, "lon": 1, "alt_ft": 9}}):
+            self.assertTrue(h.assess({**store.blank(), **change})["problems"], change)
+
+    def test_heights_unknown_are_said_not_guessed(self):
+        self.assertNotIn("climb", h.codes(h.assess(h.scenario(), known=False, heights=lambda p: [None] * len(p))))
+        r = h.assess(h.scenario(), heights=lambda p: [None] * len(p))
+        self.assertTrue(r["pending"])
+        self.assertNotIn("terrain", h.codes(r))
+
+
+class Served(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        self.repo, self.data = os.path.join(d, "repo"), os.path.join(d, "data")
+        os.makedirs(self.repo)
+        with open(os.path.join(d, "s.json"), "w") as f:
+            json.dump(h.scenario(), f)
+        self.env = {"FAKE_LOG": os.path.join(d, "log"), "FAKE_SCENARIO": os.path.join(d, "s.json"), "MEDIA_LEDGER": os.path.join(d, "history.jsonl")}
+        os.environ.update(self.env)
+        self.app = server.App(self.repo, self.data, h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")])
+        threading.Thread(target=self.app.http.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        run = self.app.claude.running()
+        if run:
+            claude.kill_tree(self.app.claude.load(run)["turns"][-1]["pid"])
+        time.sleep(0.6)
+        self.app.http.shutdown()
+        self.app.http.server_close()
+        for k in self.env:
+            os.environ.pop(k, None)
+        self.tmp.cleanup()
+
+    def ask(self, method, path, body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=20)
+        base = {"Cookie": f"simpilot{self.app.port}={self.app.token}", "Host": f"127.0.0.1:{self.app.port}"}
+        if body is not None:
+            base.update({"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.app.port}"})
+        c.request(method, path, None if body is None else json.dumps(body), {k: v for k, v in {**base, **headers}.items() if v is not None})
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        return r.status, json.loads(raw) if r.headers.get_content_type() == "application/json" else raw, r.headers
+
+    def wait(self, run, seconds=15):
+        end = time.time() + seconds
+        while time.time() < end:
+            w = self.ask("GET", f"/api/work/{run}")[1]
+            if not w["turns"][-1]["busy"]:
+                return w
+            time.sleep(0.1)
+        self.fail("still busy")
+
+    def test_only_the_page_gets_in(self):
+        self.assertEqual(self.ask("GET", "/api/runs", Cookie=None)[0], 401)
+        self.assertEqual(self.ask("GET", "/api/runs", Host="evil.example")[0], 403)
+        self.assertEqual(self.ask("POST", "/api/runs", {"name": "a"}, Origin="http://evil.example")[0], 403)
+        self.assertEqual(self.ask("POST", "/api/runs", {"name": "a"}, **{"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(self.ask("GET", "/?key=wrong", Cookie=None)[0], 403)
+        status, _, head = self.ask("GET", f"/?key={self.app.token}", Cookie=None)
+        self.assertEqual((status, head["Location"]), (303, "/"))
+        self.assertIn("HttpOnly", head["Set-Cookie"])
+        self.assertEqual(self.ask("GET", "/")[0], 200)
+        for path in ("/../app.py", "/%2e%2e/app.py", "/files/..%2f..%2fx/a.md", "/api/runs/..%2f.."):
+            self.assertEqual(self.ask("GET", path)[0], 404, path)
+
+    def test_plan_a_flight_by_hand(self):
+        run = self.ask("POST", "/api/runs", {"name": "Out through Seefeld"})[1]["id"]
+        self.assertEqual(self.ask("POST", "/api/runs", {"name": "out through seefeld!"})[0], 409)
+        got = self.ask("GET", f"/api/runs/{run}")[1]
+        sc = {**h.scenario(), "project": got["scenario"]["project"], "pilot": got["scenario"]["pilot"], "mine": {"kept": 1}}
+        status, saved, _ = self.ask("PUT", f"/api/runs/{run}", {"scenario": sc, "base": got["version"]})
+        self.assertEqual(status, 200)
+        path = os.path.join(self.repo, "out", "media", run, "scenario.json")
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), sc)
+        with open(path, "a") as f:
+            f.write("\n")  # someone else changes it
+        self.assertEqual(self.ask("PUT", f"/api/runs/{run}", {"scenario": sc, "base": saved["version"]})[0], 409)
+        self.assertEqual(self.ask("PUT", f"/api/runs/{run}", {"scenario": {"legs": 1}, "base": "x"})[0], 422)
+        r = self.ask("POST", f"/api/check/{run}", {})[1]  # the real scenario.py, without a simulator
+        self.assertTrue(any("runways not checked" in n for n in r["notes"]) or not r["ok"], r)
+        copied = self.ask("POST", "/api/runs", {"name": "again", "copy": run})[1]["id"]
+        self.assertEqual(self.ask("GET", f"/api/runs/{copied}")[1]["scenario"]["slug"], "again")
+        with open(path, "w") as f:
+            f.write("{ broken")
+        rows = {r["id"]: r for r in self.ask("GET", "/api/runs")[1]["runs"]}
+        self.assertIn("not valid JSON", rows[run]["error"])
+        self.assertIsNone(rows[copied]["error"])
+
+    def test_run_the_skill_with_buttons(self):
+        run = self.ask("POST", "/api/runs", {"invent": True, "idea": "Escape the Inn valley"})[1]["id"]
+        self.assertTrue(run.endswith("escape-the-inn-valley"))
+        w = self.wait(run)
+        t = w["turns"][-1]
+        self.assertEqual((t["question"], t["options"], w["done"]), ("Is this the story you want to film?", ["Yes, keep it", "Another story"], ["invent"]))
+        self.assertNotIn("```", t["text"])
+        self.assertEqual(t["steps"][0]["text"], "Look at what was filmed before")
+        self.assertEqual(self.ask("GET", f"/api/runs/{run}")[1]["scenario"]["project"], f"out/media/{run}")
+        time.sleep(0.7)
+        self.ask("POST", f"/api/work/{run}", {"step": "music"})
+        w = self.wait(run)
+        self.assertEqual(w["turns"][-1]["refused"], [{"rule": "Bash(curl *)", "what": "curl https://example.com/a.wav"}])
+        self.assertNotIn("music", w["done"])
+        os.makedirs(os.path.join(self.repo, "out", "media", run, "music"))
+        with open(os.path.join(self.repo, "out", "media", run, "music", "a.wav"), "wb") as f:
+            f.write(bytes(range(100)))
+        time.sleep(0.7)
+        self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": "I allowed what was refused. Go on.", "allow": ["Bash(curl *)", "Bash(rm *)"]})
+        w = self.wait(run)
+        self.assertEqual(w["turns"][-1]["files"], ["music/a.wav"])
+        self.assertEqual([f["path"] for f in w["files"]], ["music/a.wav"])
+        status, raw, head = self.ask("GET", f"/files/{run}/music/a.wav", Range="bytes=10-19")
+        self.assertEqual((status, raw, head["Content-Range"]), (206, bytes(range(10, 20)), "bytes 10-19/100"))
+        self.assertEqual(self.ask("GET", f"/files/{run}/scenario.json")[0], 404)
+        with open(self.env["FAKE_LOG"], encoding="utf-8") as f:
+            calls = [json.loads(x) for x in f]
+        self.assertTrue(calls[0]["text"].startswith("/media:sim-pilot "))
+        self.assertIn("Escape the Inn valley", calls[0]["text"])
+        self.assertNotIn("--resume", calls[0]["args"])
+        self.assertEqual(calls[1]["args"][calls[1]["args"].index("--resume") + 1], "s-1")
+        allowed = calls[2]["args"][calls[2]["args"].index("--allowedTools") + 1]
+        self.assertIn("Bash(curl *)", allowed)
+        self.assertNotIn("Bash(rm *)", allowed)  # never offered, so never allowed
+        self.assertEqual(os.path.realpath(calls[0]["cwd"]), os.path.realpath(self.repo))
+
+    def test_ideas_are_tried_before_they_are_shown(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        sc = h.scenario()
+        sc["legs"][1]["points"][1]["alt_ft"] = 3500  # into the hill
+        self.ask("POST", f"/api/ideas/{run}", {"scenario": sc, "kind": "fix"})
+        end = time.time() + 10
+        while ((got := self.ask("POST", f"/api/ideas/{run}", {"scenario": sc})[1])["busy"] or any(p["result"]["pending"] for p in got["proposals"])) and time.time() < end:
+            time.sleep(0.1)
+        self.assertIsNone(got["error"])
+        good = got["proposals"][0]
+        self.assertEqual((good["left"], good["new"], good["parts"]), (0, [], ["legs"]))
+        self.assertGreaterEqual(good["solved"], 1)
+        self.assertEqual(good["scenario"]["legs"][1]["points"][1]["alt_ft"], 5000)
+        self.assertEqual(got["failed"], 1)  # the fake's second one touches the project folder
+        self.assertAlmostEqual(got["used"]["cost"], 0.03)
+        with open(self.env["FAKE_LOG"], encoding="utf-8") as f:
+            sent = json.loads(f.readlines()[-1])
+        self.assertIn("Zirl", sent["text"])
+        self.assertEqual(sent["args"][sent["args"].index("--tools") + 1], "")
+        self.assertIsNone(self.ask("POST", f"/api/ideas/{run}", {"scenario": sc, "close": True})[1]["kind"])
+
+    def test_what_was_used(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        for _ in range(2):  # the second result carries the first one's total
+            self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": "hello"})
+            self.wait(run)
+            time.sleep(0.6)
+        u = self.ask("GET", "/api/usage")[1]
+        self.assertEqual([round(r["cost"], 4) for r in u["rows"]], [0.25, 0.25])
+        self.assertEqual(u["rows"][0]["tokens"], {"in": 10, "out": 100, "read": 1000, "write": 50})
+        self.assertEqual(u["limits"][0]["used"], 0.42)
+        self.assertEqual(u["usual"], {"ask": 0.25})
+        self.assertEqual(self.ask("PUT", "/api/usage", {"model": "opus", "cap": 5})[1]["prefs"]["cap"], 5)
+        self.assertEqual(self.ask("PUT", "/api/usage", {"cap": "lots"})[0], 422)
+        self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": "hello"})  # may fly: no cost limit
+        self.wait(run)
+        self.ask("POST", f"/api/work/{run}", {"step": "cut"})
+        self.wait(run)
+        with open(self.env["FAKE_LOG"], encoding="utf-8") as f:
+            free, capped = [json.loads(x)["args"] for x in f.readlines()[-2:]]
+        self.assertIn("opus", free)
+        self.assertNotIn("--max-budget-usd", free)
+        self.assertEqual(capped[capped.index("--max-budget-usd") + 1], "5")
+
+    def test_changes_that_make_no_sense_are_refused(self):
+        A, sc = ideas.apply, {"legs": [1, 2], "a": {}}
+        self.assertEqual(A(sc, [{"op": "insert", "path": "/legs/-", "json": "3"}, {"op": "remove", "path": "/legs/0", "json": ""}])["legs"], [2, 3])
+        self.assertEqual(sc["legs"], [1, 2])
+        for path, js in (("/project", '"x"'), ("legs", "1"), ("/legs/9", "1"), ("/legs/0/x", "1"), ("/a", "{")):
+            with self.assertRaises(ValueError):
+                A(sc, [{"op": "set", "path": path, "json": js}])
+        with self.assertRaises(ValueError):
+            A(sc, [{"op": "set", "path": "/a", "json": "1"}], ("legs",))
+
+    def test_errors_and_plain_answers(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": "please fail"})
+        self.assertIn("Invalid API key", self.wait(run)["turns"][-1]["error"])
+        self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": "hello"})
+        self.assertEqual(self.wait(run)["turns"][-1]["text"], "Plain words without a block.")
+        self.assertEqual(self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": " "})[0], 422)
+
+    def test_stop_waits_for_the_pilot_and_a_restart_finds_the_work(self):
+        from sim import FLYING
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        pilot = os.path.join(self.repo, "out", "media", run, "pilot")
+        os.makedirs(pilot)
+        self.ask("POST", f"/api/work/{run}", {"step": "film"})
+        self.assertEqual(self.ask("POST", f"/api/work/{run}", {"step": "cut"})[0], 409)
+        self.assertEqual(self.ask("POST", "/api/runs", {"invent": True})[0], 409)
+        again = claude.Claude(store.Runs(self.repo), self.data)  # the app was closed and opened
+        self.assertEqual(again.running(), run)
+        with open(FLYING, "w") as f:
+            f.write(f"out/media/{run}/pilot")
+        try:
+            pid = again.load(run)["turns"][-1]["pid"]
+            work = self.app.claude.load(run)
+            t = threading.Thread(target=self.app.claude.end, args=(run, 0, 20, 1))
+            t.start()
+            time.sleep(1.5)
+            self.assertTrue(os.path.exists(os.path.join(pilot, "STOP")))
+            self.assertTrue(claude.alive(pid))  # not before the aircraft is handed back
+            os.remove(FLYING)
+            t.join(15)
+        finally:
+            if os.path.exists(FLYING):
+                os.remove(FLYING)
+        self.assertFalse(claude.alive(pid))
+        self.assertTrue(self.wait(run)["turns"][-1]["stopped"])
+
+    def test_heights_are_fetched_once_and_failures_said(self):
+        calls = []
+
+        def slow(points):
+            calls.append(len(points))
+            return h.hills(points)
+
+        x = store.Heights(self.data, slow)
+        self.assertEqual(x([(47.0, 11.0)]), [None])
+        time.sleep(0.3)
+        self.assertIsNotNone(x([(47.0, 11.0)])[0])
+        self.assertIsNotNone(store.Heights(self.data, slow)([(47.0, 11.0)])[0])  # kept on disk
+        self.assertEqual(calls, [1])
+
+        def broken(points):
+            raise OSError("no network")
+
+        y = store.Heights(os.path.join(self.data, "other"), broken)
+        y([(1.0, 1.0)])
+        time.sleep(0.2)
+        self.assertEqual(y.state()["error"], "no network")
+
+
+if __name__ == "__main__":
+    unittest.main()

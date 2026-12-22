@@ -1,0 +1,124 @@
+// The timeline: terrain, planned path, legs and shots on one time axis.
+import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
+import { reorder } from './editor.mjs';
+import { clock, cueName, ft, legName } from './words.mjs';
+import { useWidth } from './parts.mjs';
+
+const TOP = 34, BASE = 214, H = 330;
+
+export function Strip({ ed, sel, select }) {
+  const [box, width] = useWidth();
+  const [zoom, setZoom] = useState(1);
+  const drag = useRef(null);
+  const [, again] = useState(0);
+  const r = ed.result;
+  const sc = ed.scenario;
+
+  // Keep the selected shot in view when zoomed in.
+  useEffect(() => {
+    const el = box.current?.querySelector('[data-on=true]');
+    if (zoom > 1 && el && !drag.current) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [sel, zoom]);
+
+  if (!r?.samples?.length)
+    return html`<div class="stripbox"><div ref=${box} class="stripscroll"></div>
+      <p class="soft" style=${{ padding: '40px 16px' }}>${!r ? 'Working out the flight' : sc.legs.length ? 'The timeline appears once every leg is complete.' : 'The flight appears here once it has a place, a start and a first leg.'}</p></div>`;
+
+  const W = Math.max(width, 320) * zoom, total = Math.max(r.seconds, 1), X = (t) => 16 + (t / total) * (W - 90);
+  const all = r.samples.flatMap((s) => [s.alt_ft, s.ground_ft ?? s.alt_ft]).concat(r.waypoints.map((w) => w.alt_ft));
+  const lo = Math.min(...all), hi = Math.max(...all);
+  // The scale must not move under the pointer while a waypoint is dragged.
+  const scale = drag.current?.scale ?? { lo: lo - Math.max(150, (hi - lo) * 0.05), hi: hi + Math.max(500, (hi - lo) * 0.15) };
+  const Y = (f) => BASE - ((f - scale.lo) / (scale.hi - scale.lo)) * (BASE - TOP);
+  const known = r.samples.filter((s) => s.ground_ft !== null);
+  const ground = known.map((s) => `${X(s.t).toFixed(1)},${Y(s.ground_ft).toFixed(1)}`);
+  const land = known.map((s) => s.ground_ft), g0 = Math.min(...land), g1 = Math.max(...land);
+  const step = [100, 200, 500, 1000, 2000, 5000].find((s) => (scale.hi - scale.lo) / s <= 6) ?? 10000;
+  const lines = [];
+  for (let f = Math.ceil(scale.lo / step) * step; f < scale.hi; f += step) lines.push(f || 0);
+  const bad = r.problems.filter((p) => p.t !== null && /^legs|^shots/.test(p.at));
+  const minutes = [60, 120, 300, 600, 1200].find((m) => (total / m) * 70 < W) ?? 3600;
+
+  const down = (e, what) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.focus({ preventScroll: true });
+    drag.current = { ...what, x: e.clientX, y: e.clientY, scale, moved: false };
+    select(what.sel);
+  };
+  const move = (e) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    d.moved = true;
+    d.drop?.(dx, dy);
+  };
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.moved) { d.end?.(); ed.lastKey = null; }
+    again((n) => n + 1);
+  };
+  const setAlt = (w, f) => {
+    const [, leg, n] = /legs\[(\d+)\]\.points\[(\d+)\]/.exec(w.at);
+    ed.edit((s) => { s.legs[leg].points[n].alt_ft = Math.max(0, Math.min(40000, Math.round(f / 50) * 50)); }, `alt-${w.at}`);
+  };
+  const setDelay = (i, sec) => ed.edit((s) => { s.shots[i].delaySec = Math.max(0, Math.round(sec)); }, `delay-${sc.shots[i].name}`);
+  const settle = (name) => {
+    let to;
+    ed.lastAt = Date.now(); // one step to undo with the drag
+    ed.edit((s) => { to = reorder(s, s.shots.findIndex((x) => x.name === name), ed.result.cues); }, `delay-${name}`);
+    if (to !== undefined) select({ kind: 'shot', i: to });
+  };
+  const taken = [];
+  const shotSel = sel?.kind === 'shot' ? sel.i : -1;
+  const picked = r.shots[shotSel];
+
+  return html`<div class="stripbox"><div class="stripscroll" ref=${box}>
+    <svg class="strip" width=${W} height=${H} role="group" aria-label="Timeline of the flight" onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}>
+      <defs><clipPath id="land"><polygon points=${`${X(known[0]?.t ?? 0)},${BASE} ${ground.join(' ')} ${X(known.at(-1)?.t ?? 0)},${BASE}`} /></clipPath>
+        <pattern id="unknown" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="8" fill="var(--line)" /></pattern></defs>
+      ${lines.map((f) => html`<g key=${f}><line x1="16" x2=${W - 70} y1=${Y(f)} y2=${Y(f)} stroke="var(--line)" stroke-width=".7" /><text class="s" x=${W - 64} y=${Y(f) + 4}>${ft(f)} ft</text></g>`)}
+      ${known.length > 1 && html`<g clip-path="url(#land)"><rect width=${W} height=${BASE} fill="var(--low)" />
+        ${g1 - g0 > 600 && html`<rect width=${W} height=${Y(g0 + (g1 - g0) * 0.35)} fill="var(--mid)" /><rect width=${W} height=${Y(g0 + (g1 - g0) * 0.7)} fill="var(--high)" />`}</g>
+        <polyline points=${ground.join(' ')} fill="none" stroke="var(--ink)" stroke-width="1.5" />`}
+      ${known.length < r.samples.length && html`<rect x="16" y=${BASE - 14} width=${X(total) - 16} height="14" fill="url(#unknown)" />`}
+      ${bad.map((p) => html`<rect x=${X(p.t) - 14} y=${TOP - 20} width="28" height=${BASE - TOP + 20} fill="var(--bad)" opacity=".18" />`)}
+      <polyline points=${r.samples.map((s) => `${X(s.t).toFixed(1)},${Y(s.alt_ft).toFixed(1)}`).join(' ')} fill="none" stroke="var(--mag)" stroke-width="2.5" />
+      ${r.waypoints.map((w, i) => {
+        const x = X(w.t), y = Y(w.alt_ft), name = `${w.name}${w.edit ? ` ${ft(w.alt_ft)}` : ''}`, half = name.length * 4.2;
+        // Above its point, or higher when another name is there; left out when there is no room at all.
+        const ty = [16, 32, 48].map((d) => Math.max(13, y - d)).find((v) => !taken.some((b) => Math.abs(b.x - x) < b.half + half && Math.abs(b.y - v) < 15));
+        if (ty !== undefined) taken.push({ x, y: ty, half });
+        const label = ty !== undefined && html`<text class=${w.edit ? 'b' : 's'} x=${x} y=${ty} text-anchor="middle">${name}</text>`;
+        if (!w.edit) return html`<g><circle cx=${x} cy=${y} r="4" fill="var(--bg)" stroke="var(--mag)" stroke-width="2" />${label}</g>`;
+        const [, leg, n] = /legs\[(\d+)\]\.points\[(\d+)\]/.exec(w.at), here = { kind: 'leg', i: +leg, p: +n };
+        return html`<g key=${w.at} class="wp" tabindex="0" role="slider" aria-orientation="vertical" aria-label=${`Height at ${w.name}`} aria-valuemin="0" aria-valuemax="40000" aria-valuenow=${w.alt_ft} aria-valuetext=${`${ft(w.alt_ft)} feet`}
+          onPointerDown=${(e) => down(e, { sel: here, drop: (_, dy) => setAlt(w, w.alt_ft - (dy / (BASE - TOP)) * (scale.hi - scale.lo)) })}
+          onKeyDown=${(e) => { const d = { ArrowUp: 50, ArrowDown: -50, PageUp: 500, PageDown: -500 }[e.key]; if (d) { e.preventDefault(); setAlt(w, sc.legs[leg].points[n].alt_ft + d); } }}>
+          <circle cx=${x} cy=${y} r="20" fill="transparent" /><path d=${`M${x} ${y - 9}l9 9l-9 9l-9-9z`} fill=${sel?.kind === 'leg' && sel.i === +leg && sel.p === +n ? 'var(--mag)' : 'var(--bg)'} stroke="var(--mag)" stroke-width="2.5" />${label}</g>`;
+      })}
+      ${r.legs.map((l) => { const x = X(l.t0), w = Math.max(X(l.t1) - x - 2, 2), name = legName(sc.legs[l.i] ?? l); return html`<g key=${`l${l.i}`} class="leg" onClick=${() => select({ kind: 'leg', i: l.i })}><title>${name}</title>
+        <rect x=${x} y="222" width=${w} height="28" fill=${sel?.kind === 'leg' && sel.i === l.i ? 'var(--low)' : 'var(--bg)'} stroke="var(--line)" />${w > name.length * 7.6 + 10 ? html`<text x=${x + 6} y="241">${name}</text>` : w > name.split(',')[0].length * 8 + 8 ? html`<text x=${x + 6} y="241">${name.split(',')[0]}</text>` : ''}</g>`; })}
+      ${r.shots.map((s, i) => {
+        const shot = sc.shots[i], t = s.t0 ?? s.want;
+        if (!shot || t === null) return null;
+        const x = X(t), w = Math.max(9, (s.sec / total) * (W - 90) - 1), on = i === shotSel, off = s.t0 === null;
+        return html`<g key=${shot.name} class="shot" data-on=${on} tabindex="0" role="button" aria-label=${`Shot ${shot.name}, ${clock(t)}${off ? ', would be skipped' : ''}`} aria-pressed=${on}
+          onPointerDown=${(e) => down(e, { sel: { kind: 'shot', i }, drop: shot.cue && ((dx) => setDelay(i, (shot.delaySec || 0) + (dx / (W - 90)) * total)), end: () => settle(shot.name) })}
+          onKeyDown=${(e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select({ kind: 'shot', i }); }
+            const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+            if (d && shot.cue) { e.preventDefault(); select({ kind: 'shot', i }); setDelay(i, (shot.delaySec || 0) + d); }
+          }}><title>${shot.name}</title>
+          <rect x=${x - 1} y="254" width=${w + 2} height="44" fill="transparent" />
+          <rect x=${x} y="258" width=${w} height="34" fill=${on ? 'var(--mag)' : off ? 'none' : shot.head ? 'var(--mid)' : 'var(--high)'} stroke=${off ? 'var(--bad)' : 'var(--ink)'} stroke-dasharray=${off ? '3 3' : null} /></g>`;
+      })}
+      ${picked ? html`<text class="b" x=${Math.max(16, Math.min(X(picked.t0 ?? picked.want ?? 0), W - 330))} y="318">${sc.shots[shotSel]?.name}, ${sc.shots[shotSel]?.cue ? cueName(sc.shots[shotSel].cue).replace(/^./, (c) => c.toLowerCase()) : 'when the camera is free'}${sc.shots[shotSel]?.delaySec ? ` + ${sc.shots[shotSel].delaySec} s` : ''}</text>`
+        : Array.from({ length: Math.floor(total / minutes) + 1 }, (_, k) => html`<text class="s" x=${X(k * minutes)} y="318" text-anchor=${k ? 'middle' : 'start'}>${k ? `${(k * minutes) / 60} min` : 'Start'}</text>`)}
+    </svg></div>
+    <div class="zoom"><button class="square" aria-label="Zoom out" disabled=${zoom <= 1} onClick=${() => setZoom(Math.max(1, zoom / 1.6))}>−</button>
+      <button class="square" aria-label="Zoom in" disabled=${zoom > 9} onClick=${() => setZoom(zoom * 1.6)}>+</button></div></div>`;
+}

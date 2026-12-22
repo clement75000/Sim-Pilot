@@ -1,0 +1,66 @@
+// Ideas from Claude, inside the planner: asked with a button, tried by the app, previewed on the timeline, used with one click.
+import { html, useEffect, useState } from './vendor/preact-htm.mjs';
+import { call } from './editor.mjs';
+import { clock } from './words.mjs';
+import { refresh, Usual, usedText } from './usage.mjs';
+
+const THINKING = { story: 'Thinking of other stories', sharpen: 'Sharpening the story', scene: 'Thinking of light and weather', route: 'Drawing other routes', shots: 'Planning the shots',
+  shot: 'Thinking of other shots', fix: 'Working out a fix', critic: 'Watching it as a critic', concepts: 'Inventing three flights' };
+const HEAD = { story: 'Other stories', sharpen: 'A sharper story', scene: 'Other light and weather', route: 'Other routes', shots: 'A shot plan', shot: 'Other ideas for the shot', fix: 'Ways to fix it', critic: 'What a critic would change' };
+const PARTS = { legs: 'route', shots: 'shots', story: 'story', shorts: 'Shorts', axes: 'what makes it different', weather: 'weather', time: 'time', date: 'date', premise: 'premise', hook: 'hook', title: 'aircraft', aircraft: 'aircraft', start: 'start', place: 'place' };
+
+/** One request at a time per flight; `ed` null is the front page. Ideas are tried again whenever the plan changes. */
+export function useIdeas(run, ed) {
+  const [view, setView] = useState({ kind: null }), [why, setWhy] = useState('');
+  const send = async (body = {}) => {
+    try {
+      const v = await call('POST', `ideas/${encodeURIComponent(run)}`, { scenario: ed?.scenario, ...body });
+      setView(v);
+      setWhy('');
+      if (!v.busy && v.kind) refresh();
+      return v;
+    } catch (e) { setWhy(e.message); return null; }
+  };
+  const pending = view.busy || view.proposals?.some((p) => p.result.pending);
+  useEffect(() => { if (ed || run === '') send(); }, [ed, view.busy ? null : ed?.revision]);
+  useEffect(() => { if (!pending) return; const t = setTimeout(send, 1200); return () => clearTimeout(t); }, [view]);
+  return { ...view, why, send, ask: (kind, say, target) => { setView({ kind, busy: true, proposals: [], concepts: [] }); send({ kind, say, target }).then((v) => v || send()); }, stop: () => send({ stop: true }), close: () => send({ close: true }) };
+}
+
+export function Ask({ ideas, kind, target, children, disabled }) {
+  return html`<span class="ask"><button type="button" class="ai" disabled=${ideas.busy || disabled} onClick=${() => ideas.ask(kind, '', target)}>${children}</button><${Usual} step=${kind} /></span>`;
+}
+
+function Working({ ideas }) {
+  return html`<div class="row" role="status"><b>${THINKING[ideas.kind]}</b>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${ideas.stop}>Stop</button></div>`;
+}
+
+export function Ideas({ ideas, ed, preview, setPreview }) {
+  const [wish, setWish] = useState('');
+  if (!ideas.kind && !ideas.why) return null;
+  const now = ed.result, use = (p) => {
+    setPreview(null);
+    ed.edit((s) => { for (const k of Object.keys(s)) delete s[k]; Object.assign(s, structuredClone(p.scenario)); });
+    if (ideas.kind !== 'critic') ideas.close();
+  };
+  return html`<section class="ideas">${ideas.why && html`<p class="bad" role="alert">${ideas.why}</p>`}
+    ${ideas.busy ? html`<${Working} ideas=${ideas} />` : ideas.kind && html`
+      <div class="row"><h2>${HEAD[ideas.kind]}</h2>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${() => { setPreview(null); ideas.close(); }}>Close</button></div>
+      ${ideas.error && html`<p class="bad">${ideas.error}</p>`}
+      ${!ideas.error && !ideas.proposals.length && html`<p>${ideas.failed ? 'What came back doesn\'t fit this flight any more. Ask again.' : 'Claude had nothing to propose.'}</p>`}
+      <div class="cards">${ideas.proposals.map((p, i) => { const on = preview?.id === `${ideas.id}${i}`, d = Math.round(p.result.seconds - (now?.seconds ?? 0)); return html`<article data-on=${on}><h3>${p.title}</h3><p>${p.text}</p>
+        <p class="small soft">Changes the ${[...new Set(p.parts.map((x) => PARTS[x] ?? x))].join(', ')}.${Math.abs(d) > 5 ? ` The flight becomes ${clock(p.result.seconds)} long instead of ${clock(now?.seconds ?? 0)}.` : ''}</p>
+        <p class="small">${p.result.pending ? 'Checking it against the terrain' : html`${p.solved > 0 && html`<b>Solves ${p.solved} problem${p.solved === 1 ? '' : 's'}. </b>`}${p.new.length ? html`<span class="bad">Brings ${p.new.length} new: ${p.new[0]}</span>` : 'Brings no new problem.'}`}</p>
+        <div class="row foot"><button aria-pressed=${on} onClick=${() => setPreview(on ? null : { id: `${ideas.id}${i}`, scenario: p.scenario, result: p.result, title: p.title })}>${on ? 'Back to mine' : 'Preview'}</button><button class="go" onClick=${() => use(p)}>Use this</button></div></article>`; })}</div>
+      <form class="row wish" onSubmit=${(e) => { e.preventDefault(); setPreview(null); ideas.ask(ideas.kind === 'shot' ? 'shots' : ideas.kind, wish); setWish(''); }}><input aria-label="What should it be like?" placeholder="Not quite? Say what it should be like" value=${wish} onInput=${(e) => setWish(e.target.value)} /><button>Ask again</button><${Usual} step=${ideas.kind} /></form>`}</section>`;
+}
+
+/** The front page: three concepts for the price of a small request, before the skill does the real work on one. */
+export function Concepts({ ideas, choose, busy }) {
+  if (!ideas.kind) return null;
+  return html`<section class="ideas concepts">${ideas.busy ? html`<${Working} ideas=${ideas} />` : html`
+    <div class="row"><h2>${ideas.error ? 'It did not work' : 'Which one shall we make?'}</h2>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${ideas.close}>Close</button></div>
+    ${ideas.error && html`<p class="bad">${ideas.error}</p>`}
+    <div class="cards">${ideas.concepts.map((c) => html`<article><h3>${c.title}</h3><p>${c.pitch}</p><dl class="small"><dt>Where</dt><dd>${c.place}${c.airport ? `, ${c.airport}` : ''}</dd><dt>Light</dt><dd>${c.light}</dd><dt>Question</dt><dd>${c.question}</dd><dt>New</dt><dd>${c.different}</dd></dl>
+      <div class="row foot"><button class="go" disabled=${busy} onClick=${() => choose(c)}>Make this one</button><${Usual} step="invent" /></div></article>`)}</div>`}</section>`;
+}

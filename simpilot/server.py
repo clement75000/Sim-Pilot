@@ -1,0 +1,340 @@
+"""The local server: run files, live planning and the pages. Standard library only.
+
+It listens on this computer only. Every request needs the cookie that the start address sets, and the
+right Host; every change also needs the page's own Origin. Other web pages can't reach it.
+"""
+import hmac
+import http.server
+import json
+import mimetypes
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import urllib.parse
+
+from . import claude, ideas, plan, skill, store
+from .store import Refused
+
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+TYPES = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2", ".txt": "text/plain", ".svg": "image/svg+xml"}
+# What a run's folder may show: nothing that a browser would run as a page.
+MEDIA = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".flac": "audio/flac",
+         ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".md": "text/plain", ".txt": "text/plain", ".srt": "text/plain"}
+TILES = "https://a.tile.opentopomap.org https://b.tile.opentopomap.org https://c.tile.opentopomap.org https://tile.openstreetmap.org"
+CSP = (f"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: {TILES}; media-src 'self'; "
+       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# Shot Director's own presets, by what the studio skill says of them. A take file with the same name wins.
+PRESETS = {"crane-reveal": (16, "ground"), "takeoff-chase": (14, "ground"), "head-on-pass": (14, "air"), "high-arc": (18, "ground"),
+           "gate-orbit": (24, "ground"), "taxi-roadside": (14, "ground"), "high-orbit": (20, "air"), "side-arc": (14, "air"),
+           "nose-gear": (12, "ground"), "taxi-follow": (14, "ground"), "gear-belly": (12, "air"), "air-flyby": (12, "air"),
+           "low-hang": (12, "air"), "tail-chase": (14, "air"), "fixed-cuts": (42, "")}
+MAX_BODY = 4_000_000
+
+
+class App:
+    def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None):
+        folder = data or store.data_folder()
+        self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
+        self.claude = claude.Claude(self.runs, folder, command)
+        self.ideas = ideas.Ideas(self)
+        self.token = secrets.token_urlsafe(24)
+        self.jobs = threading.Lock()  # one conversation with the simulator at a time
+        self._inventory = None
+        app = self
+
+        class Bound(Handler):
+            pass
+
+        Bound.app = app
+        self.http = Server(("127.0.0.1", port), Bound)
+        self.port = self.http.server_address[1]
+        self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        self.url = f"http://127.0.0.1:{self.port}/?key={self.token}"
+
+    # What the pages ask for ---------------------------------------------------------------------------
+    def takes(self, run=None):
+        own = [("built in", os.path.join(skill.find(), "takes"))]
+        if run:
+            own.append(("this run", os.path.join(self.runs.folder(run), "takes")))
+        base = {k: {"title": k.replace("-", " ").capitalize(), "description": "", "sec": sec, "source": "Shot Director",
+                    "when": {"onGround": where == "ground"} if where else {}} for k, (sec, where) in PRESETS.items()}
+        return {**base, **plan.load_takes(own)}
+
+    def assess(self, run, sc):
+        wrong = plan.shape_error(sc)
+        if wrong:
+            raise Refused(422, f"This scenario can't be read: {wrong}.")
+        past = [r for r in self.runs.history() if r["slug"] != sc.get("slug")]
+        return {**plan.assess(sc, self.takes(run), self.airports, self.heights, past), "heights": self.heights.state()}
+
+    def library(self, run):
+        folder, profiles = os.path.join(skill.find(), "aircraft"), []
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".json"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    p = json.load(f)
+                profiles.append({"id": name[:-5], "name": p["name"], "titles": p.get("titles", []), "tested": p.get("tested"),
+                                 "seat": bool(p.get("seat")), "cruise": p["speeds"]["cruise"]})
+        if self._inventory is None:
+            self._inventory = sorted({t for t, _, _ in plan.SC.aircraft()})
+        return {"takes": self.takes(run), "profiles": profiles, "installed": self._inventory, "axes": plan.SC.AXES, "beats": plan.SC.BEATS}
+
+    def check(self, run):
+        """The skill's own verdict on the saved file."""
+        path = self.runs.file(run)
+        env = {**os.environ, "MEDIA_LEDGER": self.runs.ledger, "PYTHONIOENCODING": "utf-8"}
+        with self.jobs:
+            try:
+                r = subprocess.run([sys.executable, "-B", "-I", "-X", "utf8", os.path.join(skill.find(), "scripts", "scenario.py"), "check", path],
+                                   cwd=self.runs.repo, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+            except subprocess.TimeoutExpired:
+                raise Refused(504, "The check did not finish in 4 minutes. The simulator may not be answering.") from None
+        lines = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+        notes = [x[5:].strip() for x in lines if x.startswith("note:")]
+        bad = [x[1:].strip() for x in lines if x.startswith("✗")]
+        if r.returncode and not bad and os.name != "nt":
+            bad = ["The full check runs on Windows only, next to the simulator. The checks above work here."]
+        if r.returncode and not bad:
+            bad = [(r.stderr.strip().splitlines() or ["the check stopped without a reason"])[-1]]
+        return {"ok": r.returncode == 0, "problems": bad, "notes": notes}
+
+    def airport(self, icao):
+        icao = str(icao or "").upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,8}", icao):
+            raise Refused(422, "Write the airport's code, such as LOWI.")
+        job = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airport_job.py")
+        with self.jobs:
+            try:
+                r = subprocess.run([sys.executable, "-B", "-I", job, os.path.join(skill.find(), "scripts"), icao],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            except subprocess.TimeoutExpired:
+                raise Refused(504, "The simulator did not answer within a minute. Try again.") from None
+        if r.returncode:
+            raise Refused(502, f"The simulator did not give {icao}: {(r.stderr.strip().splitlines() or ['no reason given'])[-1]}")
+        self.airports.keep(icao, json.loads(r.stdout))
+        return {"ok": True}
+
+    def files(self, run):
+        """What the run has produced, newest first."""
+        root, out = self.runs.folder(run), []
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
+            if os.path.relpath(folder, root).count(os.sep) >= 4:
+                dirs[:] = []
+            for n in names:
+                kind = MEDIA.get(os.path.splitext(n)[1].lower())
+                if kind:
+                    full = os.path.join(folder, n)
+                    try:
+                        info = os.stat(full)
+                    except OSError:
+                        continue
+                    out.append({"path": os.path.relpath(full, root).replace(os.sep, "/"), "kind": kind.split("/")[0], "size": info.st_size, "at": info.st_mtime})
+        return sorted(out, key=lambda f: -f["at"])[:400]
+
+    def places(self, words):
+        try:
+            got = store.fetch_json("https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"name": words[:80], "count": 8}))
+        except (OSError, ValueError):
+            raise Refused(502, "The place search is not reachable. Type the latitude and longitude instead.") from None
+        return [{"name": p["name"], "where": ", ".join(x for x in (p.get("admin1"), p.get("country")) if x), "lat": p["latitude"], "lon": p["longitude"]}
+                for p in got.get("results", [])]
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # on Windows it would let two servers share the port
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    app = None
+    server_version, sys_version = "SimPilot", ""
+    timeout = 30
+
+    def log_message(self, *_):
+        pass
+
+    def reply(self, status, body=b"", kind="application/json", **headers):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith(("text", "application/json")) else ""))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        # The map tile servers ask for the page's origin; the key in the address is never sent on.
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in headers.items():
+            self.send_header(k.replace("_", "-"), v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def same(self, given):
+        return hmac.compare_digest((given or "").encode(), self.app.token.encode())
+
+    def cookie(self):
+        name = f"simpilot{self.app.port}="
+        return next((c.strip()[len(name):] for c in self.headers.get("Cookie", "").split(";") if c.strip().startswith(name)), "")
+
+    def handle_any(self):
+        try:
+            if self.headers.get("Host") not in self.app.hosts:
+                raise Refused(403, "Wrong address.")
+            url = urllib.parse.urlsplit(self.path)
+            query = dict(urllib.parse.parse_qsl(url.query))
+            if self.command == "GET" and url.path == "/" and "key" in query:
+                if not self.same(query["key"]):
+                    raise Refused(403, "This address is from an earlier start. Use the one the app printed last.")
+                self.reply(303, b"", "text/plain", Location="/", Set_Cookie=f"simpilot{self.app.port}={self.app.token}; HttpOnly; SameSite=Strict; Path=/")
+                return
+            if not self.same(self.cookie()):
+                raise Refused(401, "Open the app with the address it printed when it started.")
+            body = None
+            if self.command != "GET":
+                if self.headers.get("Origin") not in {f"http://{h}" for h in self.app.hosts}:
+                    raise Refused(403, "Wrong origin.")
+                if self.headers.get_content_type() != "application/json":
+                    raise Refused(415, "JSON only.")
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= size <= MAX_BODY:
+                    raise Refused(413, "Too large.")
+                body = json.loads(self.rfile.read(size) or b"{}")
+                if not isinstance(body, dict):
+                    raise Refused(400, "An object is expected.")
+            if url.path.startswith("/api/"):
+                self.reply(200, self.api(url.path[5:], query, body))
+            elif self.command == "GET" and url.path.startswith("/files/"):
+                self.media(url.path[7:])
+            elif self.command == "GET":
+                self.page(url.path)
+            else:
+                raise Refused(405, "Not here.")
+        except Refused as e:
+            self.close_connection = True
+            self.reply(e.status, {"error": str(e), **e.more})
+        except (ValueError, UnicodeDecodeError):
+            self.close_connection = True
+            self.reply(400, {"error": "The request can't be read."})
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as e:
+            print(f"{self.command} {self.path.split('?')[0]}: {type(e).__name__}: {e}", file=sys.stderr)
+            self.close_connection = True
+            self.reply(500, {"error": f"The app hit an error: {type(e).__name__}: {e}"})
+
+    do_GET = do_POST = do_PUT = handle_any
+
+    def api(self, path, query, body):
+        app, (name, _, run) = self.app, path.partition("/")
+        run = urllib.parse.unquote(run)
+        match (self.command, name, bool(run)):
+            case ("GET", "runs", False):
+                return {"runs": app.runs.list(), "history": app.runs.history(), "folder": app.runs.root}
+            case ("POST", "runs", False):
+                name = str(body.get("name") or "")
+                if body.get("invent"):  # Claude names the flight; the folder needs a name before that
+                    app.claude.program()
+                    if app.claude.running():
+                        raise Refused(409, "Claude is still working on another flight. One at a time: there is one simulator.")
+                    concept = body.get("concept") if isinstance(body.get("concept"), dict) else {}
+                    idea = "\n".join(f"{k}: {str(concept[k])[:600]}" for k in ideas.CONCEPT if concept.get(k)) or str(body.get("idea") or "")
+                    made = app.runs.create_free(str(concept.get("title") or " ".join(idea.split()[:5]) or "new flight"))
+                    app.claude.ask(made, "invent", idea)
+                    app.ideas.put("", closed=True)
+                    return {"id": made}
+                return {"id": app.runs.create(name, body.get("copy"))}
+            case ("GET", "usage", False):
+                return ideas.report(app)
+            case ("PUT", "usage", False):
+                app.claude.prefs(body)
+                return ideas.report(app)
+            case ("POST", "ideas", _):  # with "kind" it asks; otherwise it shows the answer, tried on the scenario given
+                sc = body.get("scenario")
+                if run and (wrong := plan.shape_error(sc)):
+                    raise Refused(422, f"This scenario can't be read: {wrong}.")
+                if run:
+                    app.runs.folder(run)
+                if body.get("kind"):
+                    app.ideas.ask(run, str(body["kind"]), body.get("say"), sc, body.get("target"))
+                if body.get("stop"):
+                    app.ideas.put(run, stopped=True)
+                if body.get("close"):
+                    app.ideas.put(run, closed=True)
+                return app.ideas.view(run, sc)
+            case ("GET", "work", True):
+                return {**app.claude.view(run), "files": app.files(run)}
+            case ("POST", "work", True):
+                allow = body.get("allow") if isinstance(body.get("allow"), list) else []
+                app.claude.ask(run, str(body.get("step") or "ask"), body.get("say"), [str(x) for x in allow])
+                return app.claude.view(run)
+            case ("POST", "stop", True):
+                app.claude.stop(run)
+                return app.claude.view(run)
+            case ("GET", "runs", True):
+                sc, version = app.runs.read(run)
+                return {"scenario": sc, "version": version, "library": app.library(run)}
+            case ("GET", "version", True):
+                return {"version": app.runs.read(run)[1]}
+            case ("PUT", "runs", True):
+                return {"version": app.runs.write(run, body.get("scenario"), body.get("base"))}
+            case ("POST", "plan", True):
+                return app.assess(run, body.get("scenario"))
+            case ("POST", "check", True):
+                return app.check(run)
+            case ("POST", "airport", False):
+                return app.airport(body.get("icao"))
+            case ("GET", "places", False):
+                return {"places": app.places(query.get("q", ""))}
+        raise Refused(404, "Not found.")
+
+    def page(self, path):
+        name = "index.html" if path == "/" else urllib.parse.unquote(path).lstrip("/")
+        full = os.path.realpath(os.path.join(WEB, name))
+        if not full.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(full):
+            raise Refused(404, "Not found.")
+        with open(full, "rb") as f:
+            self.reply(200, f.read(), TYPES.get(os.path.splitext(full)[1]) or mimetypes.guess_type(full)[0] or "application/octet-stream")
+
+    def media(self, path):
+        """A file of a run, in parts when the player asks for one: that is how a video can be searched."""
+        run, _, name = urllib.parse.unquote(path).partition("/")
+        root = os.path.realpath(self.app.runs.folder(run))
+        full, kind = os.path.realpath(os.path.join(root, name)), MEDIA.get(os.path.splitext(name)[1].lower())
+        if not kind or not full.startswith(root + os.sep) or not os.path.isfile(full):
+            raise Refused(404, "Not found.")
+        with open(full, "rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            a, b, part = 0, size - 1, False
+            if m and (m.group(1) or m.group(2)):
+                part = True
+                if m.group(1):
+                    a, b = int(m.group(1)), min(int(m.group(2) or size - 1), size - 1)
+                else:
+                    a = max(0, size - int(m.group(2)))
+                if a > b:
+                    self.reply(416, b"", "text/plain", Content_Range=f"bytes */{size}")
+                    return
+            self.send_response(206 if part else 200)
+            self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith("text") else ""))
+            self.send_header("Content-Length", str(max(0, b - a + 1)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("Cache-Control", "no-cache")
+            if part:
+                self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+            self.end_headers()
+            f.seek(a)
+            left = b - a + 1
+            while left > 0:
+                data = f.read(min(1 << 18, left))
+                if not data:
+                    break
+                self.wfile.write(data)
+                left -= len(data)

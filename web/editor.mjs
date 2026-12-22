@@ -1,0 +1,240 @@
+// The scenario being edited: undo, saving, and the server's view of it.
+export async function call(method, path, body) {
+  let r;
+  try {
+    r = await fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+  } catch {
+    throw Object.assign(new Error('Sim Pilot is not answering. Is it still running?'), { status: 0 });
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || `Error ${r.status}`), { status: r.status, ...data, message: data.error });
+  return data;
+}
+
+export class Editor {
+  constructor(run, { scenario, version, library }, changed) {
+    Object.assign(this, { run, scenario, version, library, changed });
+    this.scenario.legs ??= [];
+    this.scenario.shots ??= [];
+    this.past = [];
+    this.future = [];
+    this.result = null;
+    this.saved = 'saved'; // saved | waiting | saving | failed | conflict
+    this.verdict = null; // the skill's own check, until the next edit
+    this.revision = this.savedRevision = 0;
+    this.dead = false;
+    this.poll = setInterval(() => this.lookOutside(), 3000);
+    this.assess();
+  }
+
+  /** One change. Edits with the same key within a second are one step to undo. */
+  edit(change, key = null) {
+    const next = structuredClone(this.scenario);
+    change(next);
+    if (JSON.stringify(next) === JSON.stringify(this.scenario)) return;
+    const now = Date.now();
+    if (!(key && key === this.lastKey && now - this.lastAt < 1000)) this.past.push(this.scenario);
+    if (this.past.length > 300) this.past.shift();
+    this.lastKey = key;
+    this.lastAt = now;
+    this.future = [];
+    this.show(next);
+  }
+
+  undo() { this.step(this.past, this.future); }
+  redo() { this.step(this.future, this.past); }
+  step(from, to) {
+    if (!from.length) return;
+    to.push(this.scenario);
+    this.lastKey = null;
+    this.show(from.pop());
+  }
+
+  show(scenario) {
+    this.scenario = scenario;
+    this.revision++;
+    this.verdict = null;
+    if (this.saved !== 'conflict') {
+      this.saved = 'waiting';
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.save(), 600);
+    }
+    this.assess();
+    this.changed();
+  }
+
+  /** The newest scenario is assessed; while one request runs, only the last change waits. */
+  async assess() {
+    if (this.asking) return void (this.again = true);
+    this.asking = true;
+    do {
+      this.again = false;
+      try {
+        const r = await call('POST', `plan/${encodeURIComponent(this.run)}`, { scenario: this.scenario });
+        if (this.dead) return;
+        this.result = r;
+        this.offline = null;
+        clearTimeout(this.later);
+        // Ground heights arrive in the background.
+        if (r.pending) this.later = setTimeout(() => this.assess(), r.heights.fetching ? 400 : 15000);
+      } catch (e) {
+        this.offline = e.message;
+        clearTimeout(this.later);
+        this.later = setTimeout(() => this.assess(), 4000);
+      }
+      if (!this.dead) this.changed();
+    } while (this.again && !this.dead);
+    this.asking = false;
+  }
+
+  async save() {
+    clearTimeout(this.timer);
+    if (this.saving) {
+      await this.saving;
+      return this.save();
+    }
+    if (this.revision === this.savedRevision || this.saved === 'conflict') return;
+    const revision = this.revision;
+    this.saved = 'saving';
+    this.changed();
+    this.saving = call('PUT', `runs/${encodeURIComponent(this.run)}`, { scenario: this.scenario, base: this.version })
+      .then((r) => {
+        this.version = r.version;
+        this.savedRevision = revision;
+        this.saved = this.revision === revision ? 'saved' : 'waiting';
+      })
+      .catch((e) => {
+        this.saved = e.status === 409 ? 'conflict' : 'failed';
+        this.why = e.message;
+        if (e.status === 409) this.theirs = e.version;
+        else this.timer = setTimeout(() => this.save(), 4000);
+      });
+    await this.saving;
+    this.saving = null;
+    this.changed();
+  }
+
+  /** Claude Code may edit the same file: show its change at once, or ask when both changed. */
+  async lookOutside() {
+    if (this.saved !== 'saved' || document.hidden) return;
+    try {
+      const seen = this.version;
+      const { version } = await call('GET', `version/${encodeURIComponent(this.run)}`);
+      if (version === seen || seen !== this.version || this.saved !== 'saved' || this.dead) return;
+      await this.takeTheirs();
+    } catch { /* the next look says it */ }
+  }
+
+  async takeTheirs() {
+    const revision = this.revision;
+    const r = await call('GET', `runs/${encodeURIComponent(this.run)}`);
+    if (this.dead || revision !== this.revision) return;
+    this.past.push(this.scenario); // still one undo away
+    this.future = [];
+    this.lastKey = null;
+    this.version = r.version;
+    this.library = r.library;
+    this.scenario = r.scenario;
+    this.scenario.legs ??= [];
+    this.scenario.shots ??= [];
+    this.revision++;
+    this.savedRevision = this.revision;
+    this.saved = 'saved';
+    this.verdict = null;
+    this.outside = Date.now();
+    this.assess();
+    this.changed();
+  }
+
+  keepMine() {
+    this.version = this.theirs;
+    this.saved = 'waiting';
+    return this.save();
+  }
+
+  async check() {
+    await this.save();
+    if (this.saved !== 'saved') return;
+    const revision = this.revision;
+    this.checking = true;
+    this.changed();
+    try {
+      const v = await call('POST', `check/${encodeURIComponent(this.run)}`, {});
+      if (revision === this.revision) this.verdict = v;
+    } catch (e) {
+      this.verdict = { ok: false, problems: [e.message], notes: [] };
+    }
+    this.checking = false;
+    this.changed();
+  }
+
+  close() {
+    this.dead = true;
+    clearInterval(this.poll);
+    clearTimeout(this.later);
+    clearTimeout(this.timer);
+    if (this.revision !== this.savedRevision && this.saved !== 'conflict')
+      fetch(`/api/runs/${encodeURIComponent(this.run)}`, {
+        method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: this.scenario, base: this.version }),
+      }).catch(() => {});
+  }
+}
+
+// Changes that touch more than one place ------------------------------------------------------------
+export const freeName = (names, base) => {
+  let n = 1;
+  while (names.includes(n === 1 ? base : `${base}-${n}`)) n++;
+  return n === 1 ? base : `${base}-${n}`;
+};
+
+/** The director films in list order: puts shot i where its moment comes. Returns its new index. */
+export function reorder(sc, i, cues) {
+  const first = {};
+  for (const c of cues ?? []) first[c.cue] ??= c.t;
+  const want = (s) => (s.cue && first[s.cue] !== undefined ? first[s.cue] + (s.delaySec || 0) : null);
+  const mine = want(sc.shots[i]);
+  if (mine === null) return i;
+  const [shot] = sc.shots.splice(i, 1);
+  let to = 0;
+  sc.shots.forEach((s, n) => { const w = want(s); if (w !== null && w <= mine) to = n + 1; });
+  sc.shots.splice(to, 0, shot);
+  return to;
+}
+
+export function renameShot(sc, i, name) {
+  const old = sc.shots[i].name;
+  sc.shots[i].name = name;
+  if (!old || sc.shots.some((s) => s.name === old)) return;
+  for (const part of [...(sc.story?.beats ?? []), ...(sc.shorts ?? [])])
+    if (Array.isArray(part?.shots)) part.shots = part.shots.map((n) => (n === old ? name : n));
+}
+
+export function removeShot(sc, i) {
+  const [{ name }] = sc.shots.splice(i, 1);
+  if (sc.shots.some((s) => s.name === name)) return;
+  for (const part of [...(sc.story?.beats ?? []), ...(sc.shorts ?? [])])
+    if (Array.isArray(part?.shots)) part.shots = part.shots.filter((n) => n !== name);
+}
+
+export function setBeat(sc, name, beat, beats) {
+  sc.story ??= {};
+  sc.story.beats ??= [];
+  for (const b of sc.story.beats) b.shots = (b.shots ?? []).filter((n) => n !== name);
+  if (!beat) return;
+  let b = sc.story.beats.find((x) => x.beat === beat);
+  if (!b) {
+    b = { beat, viewer: '', shots: [] };
+    sc.story.beats.push(b);
+    sc.story.beats.sort((x, y) => beats.indexOf(x.beat) - beats.indexOf(y.beat));
+  }
+  b.shots.push(name);
+}
+
+export function renameWaypoint(sc, leg, n, name) {
+  const p = sc.legs[leg].points[n];
+  const old = `wp-${p.name ?? n}`;
+  p.name = name;
+  const gone = !sc.legs.some((l) => l.do === 'route' && l.points.some((q, i) => `wp-${q.name ?? i}` === old));
+  if (gone) for (const s of sc.shots) if (s.cue === old) s.cue = `wp-${name}`;
+}

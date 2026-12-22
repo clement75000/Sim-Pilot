@@ -1,1 +1,54 @@
-# Sim-Pilot
+# Sim Pilot
+
+A desk for the [sim-pilot skill](https://github.com/clement75000/Claude-Skills): invent a flight for Microsoft Flight
+Simulator, shape it, have it flown and filmed, then review, cut and score it. You use screens and buttons, not a chat.
+Claude Code does the work behind them, with your own account.
+
+- **Concepts first.** Ask for three flights, pick a card, and only then does the skill do the full work.
+- **A timeline you can edit.** Terrain, route, waypoints and shots on one axis, checked as you drag. A map, too.
+- **Ideas where you need them.** Other stories, routes, light, shots, a fix for a problem, or a critic. Each idea is
+  tried against the terrain and the skill's rules, previewed on the timeline, and used with one click. Undo works.
+- **The skill's steps as buttons.** Invent, film, review, cut, music, finish. Shots to review, music samples and videos
+  come back as cards to look at, listen to and pick.
+- **What it costs, always in sight.** Tokens and estimated cost of each request, flight, step and model, what a step
+  usually costs before you start it, your plan's limits, a model choice and a cost limit.
+
+## Start
+
+You need Windows with the simulator for filming (planning works anywhere), Python 3.10 or later, and
+[Claude Code](https://code.claude.com/docs), signed in once. The `media` plugin of Claude-Skills must be installed, or
+checked out next to this folder. There is nothing else to install.
+
+```bash
+python app.py --repo <the repository you use the skill in>
+```
+
+On Windows, `sim-pilot.cmd` does the same. The repository is remembered, so `--repo` is needed once. The app opens in
+your browser. If it doesn't find the skill, add `--skill <folder of the sim-pilot skill>`.
+
+## How it works
+
+- Every flight is `out/media/<date>-<name>/scenario.json` in your repository, the same file the skill uses in Claude
+  Code. Change it in either place: the app shows outside changes, and asks before anything of yours is overwritten.
+- The app imports the skill's own scripts for its checks and never changes them.
+- **Steps** run Claude Code in your repository. It may read and edit files there, search the web, and run Python, Node
+  and ffmpeg. Any other command stops it, and you decide on screen.
+- **Ideas** are small separate requests with no tools. They can change nothing until you choose one.
+- **Stop** tells the pilot to hand the aircraft back before Claude Code is ended. Closing the app stops nothing: open it
+  again and the work is still there.
+
+## Costs
+
+The amounts are Claude Code's estimates at API prices, not a bill. With a subscription, requests count against your
+plan's limits, which Claude Code reports with each request. Ideas use Sonnet and stop at $0.50 each; change both under
+Usage. A cost limit for steps never applies to filming, reviewing or finishing: it would leave an aircraft flying.
+
+## Privacy
+
+The app listens on your computer only. Coordinates of your route go to open-meteo.com for ground heights, place
+searches go there too, and the map loads tiles from OpenTopoMap or OpenStreetMap (choose "No map" to stop that). What
+you ask, and the flight, go to Claude through Claude Code.
+
+## Licence
+
+GPL-3.0. Preact and htm (MIT and Apache-2.0) and the B612 font (OFL) are in `web/vendor`, with their licences.

@@ -1,0 +1,117 @@
+// Running the skill with buttons: the steps, what Claude is doing, its question, and what it made.
+import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
+import { call } from './editor.mjs';
+import { Ask } from './ideas.mjs';
+import { refresh, Usual, usedText } from './usage.mjs';
+import { ft } from './words.mjs';
+
+export const STEPS = [
+  ['invent', 'Invent', 'Writes the story, the route and the shots. Nothing is flown yet.', 'Invent the flight'],
+  ['film', 'Film', 'Saves your flight, sets the scene, then flies and films by itself. The simulator must be running with Shot Director. Hands off the controls, and keep this window off the filmed screen.', 'Film it'],
+  ['review', 'Review', 'Looks at every shot and films the bad ones again, up to three tries.', 'Review the footage'],
+  ['cut', 'Cut', 'Makes the video, at least two Shorts, thumbnails and the text to publish.', 'Make the cut'],
+  ['music', 'Music', 'Makes a few samples. You listen and pick one, then it scores the film.', 'Make the music'],
+  ['finish', 'Finish', 'Restores your own flight, keeps the lessons and the new camera moves.', 'Finish the run'],
+];
+const NAMES = { ...Object.fromEntries(STEPS.map((s) => [s[0], s[3]])), ask: 'Your request' };
+export const waiting = (w) => { const t = w?.turns.at(-1); return t && !t.busy ? t.question || (t.refused.length ? 'Claude needs your permission to go on.' : '') : ''; };
+
+/** The run's work, asked for again and again: often while Claude works. */
+export function useWork(run, onEnd) {
+  const [work, setWork] = useState(null), end = useRef(onEnd), was = useRef(false);
+  end.current = onEnd;
+  const poke = useRef(() => {});
+  useEffect(() => {
+    let timer, dead = false;
+    const look = async () => {
+      clearTimeout(timer);
+      let busy = false;
+      try {
+        const w = await call('GET', `work/${encodeURIComponent(run)}`);
+        if (dead) return;
+        busy = !!w.turns.at(-1)?.busy;
+        setWork(w);
+        if (was.current && !busy) { end.current?.(); refresh(); }
+        was.current = busy;
+      } catch { /* the page says when the app is not answering */ }
+      if (!dead) timer = setTimeout(look, busy ? 1500 : 5000);
+    };
+    poke.current = look;
+    look();
+    return () => { dead = true; clearTimeout(timer); };
+  }, [run]);
+  return [work, () => poke.current()];
+}
+
+const url = (run, path) => `/files/${encodeURIComponent(run)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+const size = (n) => (n > 1e6 ? `${ft(n / 1e6)} MB` : `${ft(Math.max(1, n / 1e3))} kB`);
+
+export function File({ run, f }) {
+  const src = `${url(run, f.path)}?v=${Math.round(f.at)}`, name = f.path.split('/').at(-1);
+  return html`<figure class=${`file ${f.kind}`}>
+    ${f.kind === 'video' ? html`<video controls preload="metadata" src=${src} />` : f.kind === 'audio' ? html`<audio controls preload="none" src=${src} />`
+      : f.kind === 'image' ? html`<a href=${src} target="_blank" rel="noopener"><img loading="lazy" src=${src} alt=${name} /></a>` : ''}
+    <figcaption>${f.kind === 'text' ? html`<a href=${src} target="_blank" rel="noopener">${f.path}</a>` : f.path} <span class="soft">${size(f.size)}</span></figcaption></figure>`;
+}
+
+export function Files({ run, work }) {
+  const files = work?.files ?? [];
+  if (!files.length) return html`<div class="body"><p class="soft">Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p></div>`;
+  return html`<div class="filesets">${[['video', 'Videos'], ['audio', 'Sound'], ['image', 'Pictures'], ['text', 'Texts']].map(([k, n]) => {
+    const some = files.filter((f) => f.kind === k);
+    return some.length > 0 && html`<section><h2>${n}</h2><div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div></section>`;
+  })}</div>`;
+}
+
+function Cards({ run, turn, find, send, locked }) {
+  const [on, setOn] = useState(() => turn.cards.filter((c) => turn.pick === 'many' && c.mark === 'bad').map((c) => c.title)), many = turn.pick === 'many';
+  const flip = (t) => setOn(on.includes(t) ? on.filter((x) => x !== t) : [...on, t]);
+  return html`<div class="stack"><div class="cards">${turn.cards.map((c) => { const f = find([c.file])[0]; return html`<article key=${c.title} data-on=${on.includes(c.title)}>${f && html`<${File} run=${run} f=${f} />`}
+      <h3>${c.title}${c.mark === 'good' ? html` <span class="small soft">good</span>` : c.mark === 'bad' ? html` <span class="small bad">needs another try</span>` : ''}</h3>${c.text && html`<p class="small">${c.text}</p>`}
+      ${turn.pick && html`<div class="foot">${many ? html`<label class="f ck"><input type="checkbox" checked=${on.includes(c.title)} onChange=${() => flip(c.title)} />Choose</label>` : html`<button disabled=${locked} onClick=${() => send(`I pick "${c.title}".`)}>Pick this one</button>`}</div>`}</article>`; })}</div>
+    ${many && html`<div class="row"><button class="go" disabled=${locked || !on.length} onClick=${() => send(`I choose: ${on.join(', ')}.`)}>Go on with ${on.length} chosen</button><button disabled=${locked} onClick=${() => send('None of them, everything is fine as it is.')}>None, all is fine</button></div>`}</div>`;
+}
+
+export function Work({ run, work, look, flush, ideas, ed }) {
+  const [say, setSay] = useState(''), [why, setWhy] = useState(''), [sending, setSending] = useState(false);
+  if (!work) return html`<p class="loading">Looking at what was done</p>`;
+  const last = work.turns.at(-1), busy = last?.busy, locked = busy || sending || !!work.elsewhere;
+  const next = STEPS.find(([k]) => !work.done.includes(k))?.[0];
+  const send = async (step, words = '', allow = []) => {
+    setSending(true);
+    setWhy('');
+    try {
+      await flush(); // Claude reads the file: what is on screen must be in it
+      await call('POST', `work/${encodeURIComponent(run)}`, { step, say: words, allow });
+      setSay('');
+    } catch (e) { setWhy(e.message); }
+    setSending(false);
+    look();
+  };
+  const stop = async () => { setWhy(''); try { await call('POST', `stop/${encodeURIComponent(run)}`, {}); } catch (e) { setWhy(e.message); } look(); };
+  const files = (names) => names.map((n) => work.files.find((f) => f.path === n || f.path === n.replace(/^out\/media\/[^/]+\//, ''))).filter(Boolean);
+  const steps = last?.steps ?? [], now = steps.filter((s) => s.kind === 'does').at(-1);
+  return html`<div class="body work"><div class="stack">
+      ${why && html`<p class="bad" role="alert">${why}</p>`}
+      ${work.elsewhere && html`<p>Claude is working on another flight. <a href=${`#/${encodeURIComponent(work.elsewhere)}`}>Open it</a></p>`}
+      ${!last && html`<div class="stack"><h2>Nothing asked yet</h2><p class="soft">Start a step with its button, or plan the flight yourself in the other sections, with ideas from Claude where you want them, and only have it filmed.</p></div>`}
+      ${last && html`<section class="stack" aria-live="polite"><h2>${busy ? `Working: ${NAMES[last.step].toLowerCase()}` : last.stopped ? 'Stopped' : last.error ? 'It did not work' : last.question ? last.question : last.refused.length ? 'Claude needs your permission to go on' : 'Done'}</h2>
+        ${busy && html`<p>${work.stopping ? 'Stopping. If the aircraft is flying, the pilot hands it back first.' : now?.text ?? 'Starting Claude Code'}</p>
+          <div><button class="stop" disabled=${work.stopping} onClick=${stop}>${work.stopping ? 'Stopping' : 'Stop'}</button></div>`}
+        <p class="small soft">${usedText(last.used)}</p>
+        ${last.error && html`<p class="bad">${last.error}</p>`}
+        ${last.text && html`<div class="say">${last.text}</div>`}
+        ${!busy && files(last.files).length > 0 && html`<div class="files">${files(last.files).map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div>`}
+        ${!busy && last.cards.length > 0 && html`<${Cards} key=${work.turns.length} run=${run} turn=${last} find=${files} locked=${locked} send=${(x) => send('ask', x)} />`}
+        ${!busy && last.refused.map((x) => html`<div class="beat" key=${x.what}><p>Claude wanted to do this, and it was refused:</p><pre>${x.what}</pre></div>`)}
+        ${!busy && last.refused.length > 0 && html`<div class="row"><button class="go" disabled=${locked} onClick=${() => send('ask', 'I allowed what was refused. Go on.', last.refused.map((x) => x.rule))}>Allow and go on</button><span class="small soft">From now on, for this flight, Claude may ${[...new Set(last.refused.map((x) => { const m = /^\w+\((.+) \*\)$/.exec(x.rule); return m ? `run any ${m[1]} command` : `use ${x.rule}`; }))].join(', ')} without asking</span></div>`}
+        ${!busy && last.options.length > 0 && html`<div class="row">${last.options.map((o) => html`<button disabled=${locked} onClick=${() => send('ask', o)}>${o}</button>`)}</div>`}</section>`}
+      ${!busy && html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); if (say.trim()) send('ask', say); }}><label class="f"><span>${last?.question ? 'Or answer in your own words' : 'Ask for something, or for a change'}</span>
+        <textarea value=${say} placeholder=${last?.question ? '' : 'Make the turn more dramatic, with a storm coming in'} onInput=${(e) => setSay(e.target.value)} /></label><div><button disabled=${locked || !say.trim()}>${sending ? 'Sending' : 'Send'}</button></div></form>`}
+      ${steps.length > 0 && html`<details><summary>What Claude did</summary><ol class="did">${steps.map((s) => html`<li class=${s.kind}>${s.text}</li>`)}</ol></details>`}
+      ${work.turns.length > 1 && html`<details><summary>Earlier requests</summary><ol class="did">${work.turns.slice(0, -1).reverse().map((t) => html`<li><b>${NAMES[t.step]}${t.asked ? `: ${t.asked}` : ''}</b> <span class="small soft">${usedText(t.used)}</span><div class="say">${t.error ?? (t.stopped ? 'Stopped' : t.text)}</div></li>`)}</ol></details>`}
+    </div>
+    <div class="stack">${ed.scenario.legs.length > 0 && html`<div class="stack"><h2>Before you film</h2><p class="small soft">A demanding viewer looks for what would make people leave, and proposes the repair.</p><${Ask} ideas=${ideas} kind="critic">Ask a critic<//></div>`}<h2>The steps of a flight</h2><ol class="steps">${STEPS.map(([k, n, what, go]) => html`<li key=${k} data-next=${k === next}><div><h3>${n}${work.done.includes(k) && html` <span class="small soft">done</span>`}</h3><p class="small soft">${what}</p><${Usual} step=${k} /></div>
+        <button class=${k === next && !last?.question ? 'go' : ''} disabled=${locked} onClick=${() => send(k, k === 'invent' ? say : '')}>${work.done.includes(k) ? 'Do it again' : go}</button></li>`)}</ol>
+      <details><summary>What Claude may do by itself</summary><p class="small" style=${{ paddingTop: '6px' }}>It works under your own Claude Code account, in your repository. It may read and change files there, search the web, and run Python, Node and ffmpeg, which is how the skill flies, films and edits. For any other command it stops, and you decide here. It never uploads or posts anything: the skill forbids it.</p></details></div></div>`;
+}

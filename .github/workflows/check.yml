@@ -1,0 +1,24 @@
+name: check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: clement75000/Claude-Skills
+          path: Claude-Skills
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -B -m unittest discover -s tests
+        env:
+          SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot

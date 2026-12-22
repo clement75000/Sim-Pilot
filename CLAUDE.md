@@ -1,0 +1,23 @@
+# CLAUDE.md
+
+A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start with `README.md`.
+
+## Layout
+
+- `app.py`: starts it. `simpilot/`: the server, standard library only.
+  - `plan.py` works out the timeline and every problem; the page only draws it.
+  - `claude.py` runs the skill's steps through Claude Code; `ideas.py` asks for proposals as data and tries them.
+  - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill.
+- `web/`: Preact and htm without a build step. `editor.mjs` is the state (undo, saving, conflicts).
+- `tests/`: `python -B -m unittest discover -s tests`. `fake_claude.py` stands in for Claude Code.
+
+## Rules
+
+- **Never copy or change the skill's scripts.** Import them, or tell the user what the skill lacks.
+- `scenario.json` is shared with Claude Code: keep unknown keys, never overwrite a newer version.
+- Never end Claude Code while the pilot flies, and never put a cost limit on a step that may fly.
+- No dependencies to install. Vendored files need a GPL-3.0-compatible licence, kept beside them.
+- The page's CSP allows no inline script or style in HTML; set styles through DOM properties.
+- Costs of a continued session are running totals: take the difference (`claude.usage`).
+- Tests must not call the real Claude Code or the network.
+- Never commit secrets, email addresses or local paths. Conventional Commits with a scope (`feat(plan): …`).
