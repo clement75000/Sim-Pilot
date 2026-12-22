@@ -47,6 +47,16 @@ python app.py --repo <the repository you use the skill in>
 - **Stop** tells the pilot to hand the aircraft back before Claude Code is ended. Closing the app stops nothing: open it
   again and the work is still there.
 
+## Free up space, start again
+
+- **Files, Free up space** deletes what a flight made, by kind: temporary files, edit working files, checks, logs, raw
+  footage, music, finished videos, camera moves, your saved flight, lessons, the conversation, or the whole flight.
+  What needs you or the simulator to make again is not ticked by default. Nothing is deleted while Claude works on the
+  flight or the pilot flies it.
+- **Make it, Clear the flight plan** empties the story, scene, route or shots, and keeps the files. Undo brings them back.
+- **Make it, Start this flight again from scratch** deletes everything the flight made and its conversation, so the
+  steps start again from Invent. It keeps the plan and your saved flight unless you untick them.
+
 ## Costs
 
 The amounts are Claude Code's estimates at API prices, not a bill. With a subscription, requests count against your

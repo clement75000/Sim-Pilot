@@ -32,13 +32,14 @@ const PLANE = 'M0-14l2 3v7l11 6v3l-11-3v7l4 3v2l-6-1-6 1v-2l4-3v-7l-11 3v-3l11-6
 
 const remembered = () => { try { return localStorage.getItem('map') in LAYERS ? localStorage.getItem('map') : 'terrain'; } catch { return 'terrain'; } };
 
-export function MapView({ ed, sel, select, addPoint, legIndex }) {
+/** With `watch`, the map only follows the aircraft: it pans and zooms, and the plan can't be changed from it. */
+export function MapView({ ed, sel, select, addPoint, legIndex, watch = false }) {
   const [box, w] = useWidth();
   const svg = useRef(), drag = useRef(null), fitted = useRef(null);
   const [view, setView] = useState(null);
   const [layer, setLayer] = useState(remembered);
   const [adding, setAdding] = useState(false);
-  const [follow, setFollow] = useState(false), plane = ed.plane, trail = { current: ed.trail ?? [] };
+  const [follow, setFollow] = useState(watch), plane = ed.plane, trail = { current: ed.trail ?? [] };
   const fingers = useRef(new Map()), pinch = useRef(null);
   const h = svg.current?.clientHeight || 480;
   const sc = ed.scenario, r = ed.result, L = LAYERS[layer], place = sc.place ?? {};
@@ -158,7 +159,7 @@ export function MapView({ ed, sel, select, addPoint, legIndex }) {
   const bar = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000].find((m) => m / metres > 60) ?? 2000000;
 
   return html`<div class="mapbox"><div class="mapbar">
-      <button aria-pressed=${adding} class=${adding ? 'go' : ''} onClick=${() => setAdding(!adding)}><${Icon} name=${adding ? 'check' : 'pin'} />${adding ? 'Done adding' : 'Add waypoints'}</button>
+      ${!watch && html`<button aria-pressed=${adding} class=${adding ? 'go' : ''} onClick=${() => setAdding(!adding)}><${Icon} name=${adding ? 'check' : 'pin'} />${adding ? 'Done adding' : 'Add waypoints'}</button>`}
       <button onClick=${() => { setFollow(false); fit(); }}><${Icon} name="fit" />Whole route</button>
       ${plane && html`<button onClick=${() => setView({ ...v, lat: plane.lat, lon: plane.lon })}><${Icon} name="plane" />Centre on aircraft</button>`}
       ${plane && html`<button aria-pressed=${follow} class=${follow ? 'go' : ''} onClick=${() => setFollow(!follow)}><${Icon} name="eye" />${follow ? 'Following' : 'Follow aircraft'}</button>`}
@@ -172,7 +173,7 @@ export function MapView({ ed, sel, select, addPoint, legIndex }) {
       ${(r?.runways ?? []).map((k) => { const [a, b] = [at(...k.a), at(...k.b)]; return html`<line x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]} stroke="var(--ink)" stroke-width="6" stroke-dasharray=${k.guess ? '4 3' : null} />`; })}
       ${r?.samples?.length > 1 && html`<polyline points=${r.samples.map((s) => at(s.lat, s.lon).map((n) => n.toFixed(1)).join(',')).join(' ')} fill="none" stroke="var(--mag)" stroke-width="3" />`}
       ${Number.isFinite(place.lat) && !r?.runways?.length && (() => { const [x, y] = at(place.lat, place.lon); return html`<circle cx=${x} cy=${y} r="7" fill="var(--bg)" stroke="var(--ink)" stroke-width="3" /><text class="b" x=${x + 12} y=${y + 4}>${place.name}</text>`; })()}
-      ${dots.map((m, i) => { const { x, y, on } = m, n = names[i]; return html`<g key=${m.key} class="mk" onPointerDown=${(e) => down(e, m)}><title>${m.name}</title>
+      ${dots.map((m, i) => { const { x, y, on } = m, n = names[i]; return html`<g key=${m.key} class=${watch ? null : 'mk'} onPointerDown=${(e) => down(e, watch ? undefined : m)}><title>${m.name}</title>
         <circle cx=${x} cy=${y} r="20" fill="transparent" /><path d=${`M${x} ${y - 9}l9 9l-9 9l-9-9z`} fill=${on ? 'var(--mag)' : 'var(--bg)'} stroke="var(--mag)" stroke-width="3" />${n && html`<text class="b" x=${n.x} y=${n.y} text-anchor=${n.anchor}>${m.name}</text>`}</g>`; })}
       ${trail.current.length > 1 && html`<polyline points=${trail.current.map((p) => at(...p).map((k) => k.toFixed(1)).join(',')).join(' ')} fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4" />`}
       ${pp && html`<g class="plane" role="img" aria-label=${`The aircraft, ${Math.round(plane.alt_ft ?? 0)} ft, ${Math.round(plane.gs ?? 0)} kt`}><title>${plane.phase ?? 'Flying'}</title>

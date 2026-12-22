@@ -5,7 +5,7 @@ import { Ask } from './ideas.mjs';
 import { MapView } from './map.mjs';
 import { Num, Pick, put, Text, Tick } from './parts.mjs';
 import { BEATS, clock, cueName, LEGS, legName, title } from './words.mjs';
-import { Head, Icon } from './shell.mjs';
+import { Head, Icon, Segments, setPref, useMedia, usePrefs } from './shell.mjs';
 
 // Story ---------------------------------------------------------------------------------------------
 const AXES = { terrain: 'alps, fjord, desert', light: 'golden hour, dawn, moonlight', weather: 'scattered cloud, mist', story: 'an escape, an arrival', season: 'autumn' };
@@ -106,7 +106,26 @@ export function Scene({ ed, ideas }) {
 }
 
 // Flight --------------------------------------------------------------------------------------------
+// The Flight tab shows the legs, the map, or both. Kept apart for narrow and wide screens, where both mean different layouts.
+const VIEWS = [['list', 'List', 'list'], ['both', 'Both', 'columns'], ['map', 'Map', 'map']];
+function useFlightView() {
+  const prefs = usePrefs(), narrow = useMedia('(max-width: 1000px)'), key = narrow ? 'flightNarrow' : 'flightWide';
+  return [prefs[key] ?? (narrow ? 'list' : 'both'), (v) => setPref(key, v), narrow];
+}
+
+/** Under the map alone: what is selected on it, its height and speed when it is a waypoint, and the way back to the list. */
+function Picked({ ed, sel, toList }) {
+  const l = sel?.kind === 'leg' && ed.scenario.legs[sel.i];
+  if (!l) return html`<p class="picked small soft">Tap a waypoint or an orbit to see it here.</p>`;
+  const p = sel.p !== undefined && l.points?.[sel.p], at = `${sel.i}.${sel.p}`;
+  return html`<div class="picked"><div class="row"><b>${p ? p.name ?? `Waypoint ${sel.p + 1}` : legName(l)}</b>${p && html`<span class="small soft">${legName(l)}</span>`}
+      <button class="quiet push" onClick=${toList}><${Icon} name="list" />Edit in the list</button></div>
+    ${p && html`<div class="grid2"><${Num} key=${`h${at}`} label="Height, ft" value=${p.alt_ft} min=${0} max=${40000} step="50" empty set=${(v) => ed.edit((s) => put(s.legs[sel.i].points[sel.p], 'alt_ft', v), `wa${at}`)} />
+      <${Num} key=${`k${at}`} label="Speed, kt" value=${p.kt} min=${30} max=${400} empty placeholder="profile" set=${(v) => ed.edit((s) => put(s.legs[sel.i].points[sel.p], 'kt', v), `wk${at}`)} /></div>`}</div>`;
+}
+
 export function Flight({ ed, sel, select, ideas }) {
+  const [view, setView, narrow] = useFlightView();
   const sc = ed.scenario, on = sel?.kind === 'leg' ? sel.i : -1, here = { airport: sc.start?.airport ?? '', runway: sc.start?.runway ?? '' };
   const cruise = ed.library.profiles.find((p) => p.id === sc.aircraft)?.cruise ?? 100;
   const lastSample = ed.result?.samples?.at(-1);
@@ -147,14 +166,17 @@ export function Flight({ ed, sel, select, ideas }) {
         <details><summary class="withicon"><${Icon} name="pin" />Position</summary><div class="grid2"><${Num} label="Latitude" value=${p.lat} min=${-85} max=${85} set=${(v) => ed.edit((s) => { s.legs[i].points[n].lat = v; }, `wl${i}.${n}`)} /><${Num} label="Longitude" value=${p.lon} min=${-180} max=${180} set=${(v) => ed.edit((s) => { s.legs[i].points[n].lon = v; }, `wo${i}.${n}`)} /></div></details></li>`)}</ol>
       <div class="row"><button disabled=${!Number.isFinite(near.lat)} onClick=${() => { const p = l.points?.at(-1) ?? near; addPoint(+(p.lat + 0.03).toFixed(5), p.lon); }}><${Icon} name="plus" />Add a waypoint</button><span class="small soft">Or click it on the map.</span></div>`,
   })[l.do]?.();
-  return html`<div class="body flight"><div class="stack"><${Head} icon="route">Legs, in the order they are flown<//>
+  const map = view !== 'list' && html`<div class="mapcol"><${MapView} ed=${ed} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} />
+    ${view === 'map' && html`<${Picked} ed=${ed} sel=${sel} toList=${() => setView(narrow ? 'list' : 'both')} />`}</div>`;
+  return html`<div class="body flight" data-view=${view}><div class="viewbar"><${Segments} label="Show" value=${view} options=${VIEWS} set=${setView} /></div>
+    ${view !== 'map' && html`<div class="stack"><${Head} icon="route">Legs, in the order they are flown<//>
       <div class="row"><${Ask} ideas=${ideas} kind="route" disabled=${!Number.isFinite(sc.place?.lat)}>Suggest three routes<//></div>
       ${!sc.legs.length && html`<p class="soft">A flight is usually a take-off, a route and a landing. Set the start in Scene first, and each leg fills itself in.</p>`}
       <ol class="legs stack">${sc.legs.map((l, i) => html`<li key=${i} data-on=${i === on}><button class="head" aria-expanded=${i === on} onClick=${() => select(i === on ? null : { kind: 'leg', i })}><${Icon} name=${LEGS[l.do] ? l.do : 'route'} />${legName(l)}<${Icon} name="chevron" /></button>
         ${i === on && html`<div class="in">${fields(l, i) ?? html`<p class="bad">The app doesn't know this kind of leg.</p>`}
           <div class="row"><button disabled=${!i} onClick=${() => shift(i, -1)}><${Icon} name="up" />Earlier</button><button disabled=${i === sc.legs.length - 1} onClick=${() => shift(i, 1)}><${Icon} name="down" />Later</button><button class="quiet push" onClick=${() => { ed.edit((s) => s.legs.splice(i, 1)); select(null); }}><${Icon} name="trash" />Remove leg</button></div></div>`}</li>`)}</ol>
       <div><h3 class="ih" style=${{ marginBottom: '8px' }}><${Icon} name="plus" /><span>Add a leg</span></h3><div class="row">${Object.entries(LEGS).map(([k, n]) => html`<button onClick=${() => add(k)}><${Icon} name=${k} />${n}</button>`)}</div></div>
-    </div><${MapView} ed=${ed} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} /></div>`;
+    </div>`}${map}</div>`;
 }
 
 // Shots ---------------------------------------------------------------------------------------------

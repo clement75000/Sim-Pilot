@@ -42,6 +42,77 @@ def write_file(path, data):
             os.remove(tmp)
 
 
+# What a run's folder holds, by what the skills write there. `keep`: hard to make again without the user or the simulator,
+# so it is not ticked by default. The plan (scenario.json) goes only with the whole flight.
+GROUPS = [
+    ("temp", "Temporary files", "Files left half written, caches, stop signals.", False),
+    ("edit", "Edit working files", "Segments and clips the cut is rendered from. Rendering again makes them again.", False),
+    ("checks", "Checks and contact sheets", "Screenshots, sound tests and contact sheets made while checking.", False),
+    ("logs", "Flight logs and film plans", "What the pilot and the recorder wrote, and the plans made from the scenario.", False),
+    ("raw", "Raw footage", "What was filmed in the simulator. Only flying again makes it again.", True),
+    ("music", "Music", "The samples, the one you picked, and the full score.", True),
+    ("finals", "Finished videos and copy", "The video, the Shorts, thumbnails and the text to publish.", True),
+    ("takes", "Camera moves", "The Shot Director takes made for this flight.", True),
+    ("stage", "Your own flight, saved", "Saved before filming, so that Finish can put it back in the simulator.", True),
+    ("lessons", "Lessons", "What was learnt on this flight.", True),
+    ("other", "Other files", "Anything the app doesn't know.", True),
+]
+TOP = {"raw": "raw", "segments": "edit", "edit": "edit", "edl.json": "edit", "checks": "checks", "sheets": "checks", "contact": "checks",
+       "frames": "checks", "pilot": "logs", "rehearsal": "logs", "logs": "logs", "music": "music", "videos": "finals", "publish": "finals",
+       "package": "finals", "thumbnails": "finals", "thumbs": "finals", "covers": "finals", "takes": "takes", "stage": "stage",
+       "backup": "stage", "lessons.md": "lessons", "__pycache__": "temp", "tmp": "temp", "temp": "temp"}
+TEMP = re.compile(r".*\.(tmp|part|partial|bak|cuts\.json)|STOP|ffmpeg2pass.*|~\$.*|\.~lock.*|Thumbs\.db|\.DS_Store", re.I)
+FINAL = re.compile(r"(final|highlight|short|thumb|cover)[^/]*\.(mp4|mov|webm|png|jpe?g|webp|txt|md)", re.I)
+
+
+def group_of(top, name, is_dir):
+    """The group of a file: `top` is the first part of its path in the run's folder, `name` its own name."""
+    if TEMP.fullmatch(name) or top in ("__pycache__", "tmp", "temp"):
+        return "temp"
+    if top in TOP:
+        return TOP[top]
+    if not is_dir and FINAL.fullmatch(top):
+        return "finals"
+    if not is_dir and top.lower().endswith(".json"):
+        return "logs"  # film.json, rehearsal.json, a seat: made from the scenario
+    return "other"
+
+
+def walk(root):
+    """Every file under root, as (path, size). Links are listed, never followed."""
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for e in entries:
+        try:
+            if e.is_dir(follow_symlinks=False) and not e.is_symlink() and not getattr(e, "is_junction", lambda: False)():
+                yield from walk(e.path)
+            else:
+                yield e.path, e.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+
+
+def remove_file(path):
+    for left in range(10, -1, -1):  # Windows refuses for a moment while someone reads it
+        try:
+            os.remove(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            if not left:
+                return False
+            try:
+                os.chmod(path, 0o600)  # read-only files can't be removed on Windows
+            except OSError:
+                pass
+            time.sleep(0.05)
+        except OSError:
+            return False
+
+
 def slugify(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-")
 
@@ -127,6 +198,71 @@ class Runs:
                 row.update(slug=name, error=str(e))
             out.append(row)
         return sorted(out, key=lambda r: -r["changed"])
+
+    def outputs(self, run):
+        """What the run's folder holds, by group: {key: {"files", "size", "paths"}}. The scenario is not in any group."""
+        root, out = self.folder(run), {k: {"files": 0, "size": 0, "paths": []} for k, *_ in GROUPS}
+        for path, size in walk(root):
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if rel == "scenario.json":
+                continue
+            top = rel.split("/")[0]
+            g = out[group_of(top, rel.split("/")[-1], "/" in rel)]
+            g["files"] += 1
+            g["size"] += size
+            g["paths"].append(path)
+        return out
+
+    def remove(self, run, keys):
+        """Deletes the files of these groups, then the folders left empty. Returns (files, bytes, paths that stayed)."""
+        root, found = self.folder(run), self.outputs(run)
+        files = size = 0
+        stayed = []
+        with self.lock:
+            for k in keys:
+                for path in found[k]["paths"]:
+                    try:
+                        n = os.lstat(path).st_size
+                    except OSError:
+                        continue
+                    if remove_file(path):
+                        files, size = files + 1, size + n
+                    else:
+                        stayed.append(os.path.relpath(path, root).replace(os.sep, "/"))
+            for folder, dirs, _ in os.walk(root, topdown=False):
+                if folder != root:
+                    try:
+                        os.rmdir(folder)  # only when empty
+                    except OSError:
+                        pass
+        return files, size, stayed
+
+    def delete(self, run):
+        """The whole flight: every file, then its folder. Returns (files, bytes, paths that stayed)."""
+        root = self.folder(run)
+        files, size, stayed = self.remove(run, [k for k, *_ in GROUPS])
+        if not stayed:
+            n = os.path.getsize(self.file(run)) if os.path.isfile(self.file(run)) else 0
+            if remove_file(self.file(run)):
+                files, size = files + 1, size + n
+            try:
+                os.rmdir(root)
+            except OSError:
+                stayed.append("")
+        return files, size, stayed
+
+    def blank_plan(self, run):
+        """The scenario back to an empty one, with the same name and folders."""
+        with self.lock:
+            try:
+                old, _ = self.read(run)
+            except Refused:
+                old = {}
+            sc = blank()
+            sc.update(slug=str(old.get("slug") or slugify(run[11:]) or run), project=f"out/media/{run}", pilot=f"out/media/{run}/pilot")
+            data = (json.dumps(sc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+            write_file(self.file(run), data)
+            return hashlib.sha256(data).hexdigest()[:16]
 
     def create_free(self, name):
         """Like create, but takes the next free name when this one is used today."""

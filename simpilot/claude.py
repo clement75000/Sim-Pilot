@@ -266,6 +266,31 @@ class Claude:
     def read_log(self, turn):
         return read_log(os.path.join(self.folder, turn["log"]))
 
+    def kept(self, run):
+        """The files the app keeps of a run's conversation, outside the repository."""
+        self.runs.folder(run)
+        try:
+            names = [n for n in os.listdir(self.folder) if n == run + ".json" or re.fullmatch(re.escape(run) + r"\.\d{3}\.jsonl(\.err)?", n)]
+        except OSError:
+            names = []
+        return [os.path.join(self.folder, n) for n in names]
+
+    def forget(self, run):
+        """The conversation and what it cost: the next request starts a new one. Returns (files, bytes, paths that stayed)."""
+        with self.lock:
+            if self.running() == run:
+                raise Refused(409, "Claude is working on this flight. Stop it first.")
+            files = size = 0
+            stayed = []
+            for path in self.kept(run):
+                n = os.path.getsize(path) if os.path.isfile(path) else 0
+                _logs.pop(path, None)
+                if store.remove_file(path):
+                    files, size = files + 1, size + n
+                else:
+                    stayed.append(os.path.basename(path))
+            return files, size, stayed
+
     # Choices for every request: which model, and the most one may cost ------------------------------------
     def prefs(self, new=None):
         path, out = os.path.join(self.data, "claude.json"), {"model": "", "quick": "sonnet", "cap": None, "quick_cap": 0.5}
@@ -387,6 +412,8 @@ class Claude:
                     work = self.load(run)
                 except Refused:
                     return
+                if n >= len(work["turns"]):
+                    return  # the conversation was forgotten
                 turn = work["turns"][n]
                 session = self.read_log(turn)["session"]
                 if session and session != work["session"]:

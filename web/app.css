@@ -76,6 +76,8 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .tabs button[aria-selected=true],.tabs button[aria-selected=true]:hover:not(:disabled){border-bottom-color:var(--mag);font-weight:700;color:var(--ink)}
 .tabs button{gap:8px}.tabs .icon{width:18px;height:18px}.tabs button[aria-selected=true] .icon{color:var(--mag)}
 .tabs .n{font-size:13px;font-weight:700;color:var(--bad);margin-left:2px}
+/* Each label keeps the width of its bold self, so choosing a tab never moves the others. */
+.tabs .tl{display:inline-grid}.tabs .tl::after{content:attr(data-t);font-weight:700;height:0;overflow:hidden;visibility:hidden;user-select:none}
 .body{padding:24px 16px 48px;display:grid;gap:32px 40px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
 .body.shots{grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr)}.body.flight{grid-template-columns:minmax(340px,1fr) minmax(0,1.5fr)}
 .beat{border:1px solid var(--line);border-radius:var(--r);padding:12px 16px 16px;display:grid;gap:8px}
@@ -98,14 +100,19 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .legs .in{padding:6px 12px 12px;display:grid;gap:12px}
 .wps li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;align-items:end;padding:4px 0}
 .wps details{grid-column:1/-1;font-size:14px}.wps li[data-on=true]{box-shadow:-4px 0 0 var(--mag);padding-left:6px}
-.mapbox{position:sticky;top:calc(var(--top) + 56px);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
+.mapcol{position:sticky;top:calc(var(--top) + 56px)}.mapbox{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
 .map{display:block;width:100%;height:min(560px,70vh);background:var(--low);touch-action:none;cursor:grab}
 .map.add{cursor:crosshair}.map .mk{cursor:move}.map text{paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+.viewbar{grid-column:1/-1;display:flex;margin-bottom:-16px}.viewbar .segments label{min-height:40px}
+.body.flight[data-view=list],.body.flight[data-view=map]{grid-template-columns:minmax(0,1fr)}
+.body.flight[data-view=map] .mapcol{position:static}.body.flight[data-view=map] .map{height:max(360px,calc(100dvh - var(--top) - 230px))}
+.mapcol{display:grid;gap:12px;align-content:start}.picked{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:grid;gap:8px;background:var(--bg)}p.picked{padding:10px 12px}
+.livemap{padding:16px 16px 0}.livemap .map{height:min(420px,50vh)}
 .mapbar{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-bottom:1px solid var(--line)}.mapbar select{width:auto}
 .credit{font-size:13px;padding:4px 8px;color:var(--soft)}.credit a{color:inherit}
 .found button{box-shadow:none;font-weight:400;width:100%;justify-content:flex-start;text-align:left;border-color:var(--line);border-radius:0;margin-top:-1px}
 details summary{cursor:pointer;min-height:32px}
-@media(max-width:1000px){.body,.body.shots,.body.flight{grid-template-columns:minmax(0,1fr)}.mapbox{position:static}}
+@media(max-width:1000px){.body,.body.shots,.body.flight{grid-template-columns:minmax(0,1fr)}.mapcol{position:static}}
 @media(max-width:560px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.shotlist button.pick{grid-template-columns:76px minmax(0,1fr)}.shotlist .x{grid-column:2;font-weight:400}.tabs button{padding-inline:10px}.wps li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 /* work and files */
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
@@ -286,3 +293,17 @@ button.copybtn[data-state=done]{color:var(--good);border-color:var(--good)}
 @media(hover:hover){.topbar .fullscreen:hover:not(:disabled){color:var(--ink)}}
 @media(max-width:719px){.topbar .fullscreen{display:none}}
 .map .plane,.strip .now{pointer-events:none}.mapbox .live{padding:4px 8px;border-bottom:1px solid var(--line)}
+/* Free up space, and starting a flight again */
+button.danger{border-color:var(--bad);color:var(--bad)}button.danger:disabled{border-color:var(--line);color:var(--soft)}
+@media(hover:hover){button.danger:hover:not(:disabled){background:var(--bad);border-color:var(--bad);color:var(--bg)}}
+.confirm button.danger{background:var(--bad);color:var(--bg)}
+.confirm{padding:12px 16px;border:1px solid var(--bad);border-radius:var(--r);background:var(--page)}.confirm p{flex:1 1 240px}
+.clean{padding:20px;max-width:880px}
+.groups{display:grid;border-top:1px solid var(--line)}.groups li{border-bottom:1px solid var(--line)}
+.groups .f.ck{align-items:flex-start;padding:10px 0;cursor:pointer}.groups input{margin-top:2px}
+.groups .what{flex:1;display:grid;gap:2px}.groups .name{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.groups .size{display:grid;justify-items:end;text-align:right;white-space:nowrap}
+.groups li[data-empty=true]{color:var(--soft)}.groups li[data-empty=true] .f.ck{cursor:default}
+.groups .wholeflight{border-top:2px solid var(--line)}
+.stayed{display:grid;gap:2px;padding-top:4px}.stayed code{overflow-wrap:anywhere}
+.reset>summary{min-height:44px;cursor:pointer}.reset>.stack{padding-top:8px}

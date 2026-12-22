@@ -193,6 +193,60 @@ class App:
                     out.append({"path": os.path.relpath(full, root).replace(os.sep, "/"), "kind": kind.split("/")[0], "size": info.st_size, "at": info.st_mtime})
         return sorted(out, key=lambda f: -f["at"])[:400]
 
+    # Deleting what a run made ---------------------------------------------------------------------------
+    def in_use(self, run):
+        """Why the run's files must stay as they are now, or None."""
+        root = self.runs.folder(run)
+        if self.claude.running() == run:
+            return "Claude is working on this flight. Stop it, or wait until it is done."
+        folder = self.claude.flown()
+        try:
+            here = bool(folder) and os.path.commonpath([os.path.abspath(folder), root]) == root
+        except ValueError:  # another drive
+            here = False
+        if here:
+            return "The pilot is flying this flight. Wait until the aircraft is handed back."
+        if any(r["run"] == run and self.ideas.busy(r) for r in self.ideas.index()):
+            return "Claude is still thinking about an idea for this flight. Stop it first."
+        return None
+
+    def outputs(self, run):
+        found, talk = self.runs.outputs(run), self.claude.kept(run) + self.ideas.kept(run)
+        groups = [{"key": k, "name": name, "what": what, "keep": keep, "files": found[k]["files"], "size": found[k]["size"]} for k, name, what, keep in store.GROUPS]
+        groups.append({"key": "talk", "name": "Conversation and costs", "keep": True, "files": len(talk), "size": sum(os.path.getsize(p) for p in talk if os.path.isfile(p)),
+                       "what": "What was asked and answered, kept by the app outside the repository. Without it the next request starts afresh, and Usage forgets its cost."})
+        plan_file = self.runs.file(run)
+        return {"groups": groups, "plan": os.path.getsize(plan_file) if os.path.isfile(plan_file) else 0, "busy": self.in_use(run),
+                "finished": "finish" in self.claude.view(run)["done"]}
+
+    def clean(self, run, keys, whole=False):
+        """Deletes the groups chosen; `whole` deletes the flight, its plan and its conversation too."""
+        known = {k for k, *_ in store.GROUPS} | {"talk"}
+        keys = [k for k in dict.fromkeys(keys) if k in known] if not whole else sorted(known)
+        if not keys:
+            raise Refused(422, "Choose what to delete.")
+        with self.claude.lock:  # no step starts while its files go
+            why = self.in_use(run)
+            if why:
+                raise Refused(409, why)
+            files = size = 0
+            stayed = []
+            if "talk" in keys:
+                for f, s, left in (self.claude.forget(run), self.ideas.forget(run)):
+                    files, size, stayed = files + f, size + s, stayed + left
+            if whole:
+                f, s, left = self.runs.delete(run)
+            else:
+                f, s, left = self.runs.remove(run, [k for k in keys if k != "talk"])
+        return {"files": files + f, "size": size + s, "stayed": (stayed + left)[:50], "gone": whole and not left}
+
+    def reset(self, run, keep=()):
+        """The flight from scratch: everything it made and its conversation go. `keep` may hold "plan" and "stage"."""
+        groups = [k for k, *_ in store.GROUPS if k != "stage" or "stage" not in keep] + ["talk"]
+        done = self.clean(run, groups)
+        done["version"] = self.runs.read(run)[1] if "plan" in keep else self.runs.blank_plan(run)
+        return done
+
     def live(self, run):
         """Where this run's aircraft is now, from the last line its pilot wrote; None when no pilot flies it."""
         folder, root = self.claude.flown(), self.runs.folder(run)
@@ -400,6 +454,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return app.assess(run, body.get("scenario"))
             case ("POST", "check", True):
                 return app.check(run)
+            case ("GET", "clean", True):
+                return app.outputs(run)
+            case ("POST", "clean", True):
+                groups = body.get("groups") if isinstance(body.get("groups"), list) else []
+                return app.clean(run, [str(k) for k in groups], body.get("whole") is True)
+            case ("POST", "reset", True):
+                keep = body.get("keep") if isinstance(body.get("keep"), list) else []
+                return app.reset(run, [str(k) for k in keep])
             case ("POST", "airport", False):
                 return app.airport(body.get("icao"))
             case ("GET", "places", False):
