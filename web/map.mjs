@@ -1,6 +1,7 @@
 // The route from above, on map tiles. Without tiles it still shows and edits the route.
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { useWidth } from './parts.mjs';
+import { Icon } from './shell.mjs';
 
 const SIZE = 256;
 const px = (lat, lon, z) => { const n = SIZE * 2 ** z, s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180); return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
@@ -99,9 +100,9 @@ export function MapView({ ed, sel, select, addPoint, legIndex }) {
   const bar = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000].find((m) => m / metres > 60) ?? 2000000;
 
   return html`<div class="mapbox"><div class="mapbar">
-      <button aria-pressed=${adding} class=${adding ? 'go' : ''} onClick=${() => setAdding(!adding)}>${adding ? 'Done adding' : 'Add waypoints'}</button>
-      <button onClick=${fit}>Whole route</button>
-      <button class="square" aria-label="Zoom out" onClick=${() => zoom(-1)}>−</button><button class="square" aria-label="Zoom in" onClick=${() => zoom(1)}>+</button>
+      <button aria-pressed=${adding} class=${adding ? 'go' : ''} onClick=${() => setAdding(!adding)}><${Icon} name=${adding ? 'check' : 'pin'} />${adding ? 'Done adding' : 'Add waypoints'}</button>
+      <button onClick=${fit}><${Icon} name="fit" />Whole route</button>
+      <button class="iconbtn" aria-label="Zoom out" title="Zoom out" onClick=${() => zoom(-1)}><${Icon} name="minus" /></button><button class="iconbtn" aria-label="Zoom in" title="Zoom in" onClick=${() => zoom(1)}><${Icon} name="plus" /></button>
       <select class="push" aria-label="Map background" value=${layer} onChange=${(e) => { setLayer(e.target.value); try { localStorage.setItem('map', e.target.value); } catch { /* only a convenience */ } }}>
         ${Object.entries(LAYERS).map(([k, l]) => html`<option value=${k} selected=${k === layer}>${l.name}</option>`)}</select></div>
     ${adding && html`<p class="small" style=${{ padding: '8px' }}>Click the map to add a waypoint ${legIndex === null ? 'in a new route' : 'at the end of the selected route'}.</p>`}

@@ -2,6 +2,7 @@
 import { html, useEffect, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { clock } from './words.mjs';
+import { Head, Icon } from './shell.mjs';
 import { refresh, Usual, usedText } from './usage.mjs';
 
 const THINKING = { story: 'Thinking of other stories', sharpen: 'Sharpening the story', scene: 'Thinking of light and weather', route: 'Drawing other routes', shots: 'Planning the shots',
@@ -28,11 +29,11 @@ export function useIdeas(run, ed) {
 }
 
 export function Ask({ ideas, kind, target, children, disabled }) {
-  return html`<span class="ask"><button type="button" class="ai" disabled=${ideas.busy || disabled} onClick=${() => ideas.ask(kind, '', target)}>${children}</button><${Usual} step=${kind} /></span>`;
+  return html`<span class="ask"><button type="button" class="ai" disabled=${ideas.busy || disabled} onClick=${() => ideas.ask(kind, '', target)}><${Icon} name="ai" />${children}</button><${Usual} step=${kind} /></span>`;
 }
 
 function Working({ ideas }) {
-  return html`<div class="row" role="status"><b>${THINKING[ideas.kind]}</b>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${ideas.stop}>Stop</button></div>`;
+  return html`<div class="row" role="status"><b>${THINKING[ideas.kind]}</b>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<span class="pulse" aria-hidden="true"></span><button class="push" onClick=${ideas.stop}><${Icon} name="stop" />Stop</button></div>`;
 }
 
 export function Ideas({ ideas, ed, preview, setPreview }) {
@@ -45,22 +46,22 @@ export function Ideas({ ideas, ed, preview, setPreview }) {
   };
   return html`<section class="ideas">${ideas.why && html`<p class="bad" role="alert">${ideas.why}</p>`}
     ${ideas.busy ? html`<${Working} ideas=${ideas} />` : ideas.kind && html`
-      <div class="row"><h2>${HEAD[ideas.kind]}</h2>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${() => { setPreview(null); ideas.close(); }}>Close</button></div>
+      <div class="row"><${Head} icon="ai">${HEAD[ideas.kind]}<//>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${() => { setPreview(null); ideas.close(); }}><${Icon} name="close" />Close</button></div>
       ${ideas.error && html`<p class="bad">${ideas.error}</p>`}
       ${!ideas.error && !ideas.proposals.length && html`<p>${ideas.failed ? 'What came back doesn\'t fit this flight any more. Ask again.' : 'Claude had nothing to propose.'}</p>`}
       <div class="cards">${ideas.proposals.map((p, i) => { const on = preview?.id === `${ideas.id}${i}`, d = Math.round(p.result.seconds - (now?.seconds ?? 0)); return html`<article data-on=${on}><h3>${p.title}</h3><p>${p.text}</p>
         <p class="small soft">Changes the ${[...new Set(p.parts.map((x) => PARTS[x] ?? x))].join(', ')}.${Math.abs(d) > 5 ? ` The flight becomes ${clock(p.result.seconds)} long instead of ${clock(now?.seconds ?? 0)}.` : ''}</p>
-        <p class="small">${p.result.pending ? 'Checking it against the terrain' : html`${p.solved > 0 && html`<b>Solves ${p.solved} problem${p.solved === 1 ? '' : 's'}. </b>`}${p.new.length ? html`<span class="bad">Brings ${p.new.length} new: ${p.new[0]}</span>` : 'Brings no new problem.'}`}</p>
-        <div class="row foot"><button aria-pressed=${on} onClick=${() => setPreview(on ? null : { id: `${ideas.id}${i}`, scenario: p.scenario, result: p.result, title: p.title })}>${on ? 'Back to mine' : 'Preview'}</button><button class="go" onClick=${() => use(p)}>Use this</button></div></article>`; })}</div>
-      <form class="row wish" onSubmit=${(e) => { e.preventDefault(); setPreview(null); ideas.ask(ideas.kind === 'shot' ? 'shots' : ideas.kind, wish); setWish(''); }}><input aria-label="What should it be like?" placeholder="Not quite? Say what it should be like" value=${wish} onInput=${(e) => setWish(e.target.value)} /><button>Ask again</button><${Usual} step=${ideas.kind} /></form>`}</section>`;
+        <p class="small">${p.result.pending ? 'Checking it against the terrain' : html`${p.solved > 0 && html`<b class="good"><${Icon} name="done" />Solves ${p.solved} problem${p.solved === 1 ? '' : 's'}. </b>`}${p.new.length ? html`<span class="bad"><${Icon} name="alert" />Brings ${p.new.length} new: ${p.new[0]}</span>` : 'Brings no new problem.'}`}</p>
+        <div class="row foot"><button aria-pressed=${on} onClick=${() => setPreview(on ? null : { id: `${ideas.id}${i}`, scenario: p.scenario, result: p.result, title: p.title })}><${Icon} name=${on ? 'back' : 'eye'} />${on ? 'Back to mine' : 'Preview'}</button><button class="go" onClick=${() => use(p)}><${Icon} name="check" />Use this</button></div></article>`; })}</div>
+      <form class="row wish" onSubmit=${(e) => { e.preventDefault(); setPreview(null); ideas.ask(ideas.kind === 'shot' ? 'shots' : ideas.kind, wish); setWish(''); }}><input aria-label="What should it be like?" placeholder="Not quite? Say what it should be like" value=${wish} onInput=${(e) => setWish(e.target.value)} /><button><${Icon} name="again" />Ask again</button><${Usual} step=${ideas.kind} /></form>`}</section>`;
 }
 
 /** The front page: three concepts for the price of a small request, before the skill does the real work on one. */
 export function Concepts({ ideas, choose, busy }) {
   if (!ideas.kind) return null;
   return html`<section class="ideas concepts">${ideas.busy ? html`<${Working} ideas=${ideas} />` : html`
-    <div class="row"><h2>${ideas.error ? 'It did not work' : 'Which one shall we make?'}</h2>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${ideas.close}>Close</button></div>
+    <div class="row"><${Head} icon=${ideas.error ? 'alert' : 'ai'}>${ideas.error ? 'It did not work' : 'Which one shall we make?'}<//>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${ideas.close}><${Icon} name="close" />Close</button></div>
     ${ideas.error && html`<p class="bad">${ideas.error}</p>`}
-    <div class="cards">${ideas.concepts.map((c) => html`<article><h3>${c.title}</h3><p>${c.pitch}</p><dl class="small"><dt>Where</dt><dd>${c.place}${c.airport ? `, ${c.airport}` : ''}</dd><dt>Light</dt><dd>${c.light}</dd><dt>Question</dt><dd>${c.question}</dd><dt>New</dt><dd>${c.different}</dd></dl>
-      <div class="row foot"><button class="go" disabled=${busy} onClick=${() => choose(c)}>Make this one</button><${Usual} step="invent" /></div></article>`)}</div>`}</section>`;
+    <div class="cards">${ideas.concepts.map((c) => html`<article><h3>${c.title}</h3><p>${c.pitch}</p><dl class="small"><dt><${Icon} name="pin" />Where</dt><dd>${c.place}${c.airport ? `, ${c.airport}` : ''}</dd><dt><${Icon} name="light" />Light</dt><dd>${c.light}</dd><dt><${Icon} name="info" />Question</dt><dd>${c.question}</dd><dt><${Icon} name="ai" />New</dt><dd>${c.different}</dd></dl>
+      <div class="row foot"><button class="go" disabled=${busy} onClick=${() => choose(c)}><${Icon} name="next" />Make this one</button><${Usual} step="invent" /></div></article>`)}</div>`}</section>`;
 }
