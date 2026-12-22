@@ -22,3 +22,10 @@ jobs:
       - run: python -B -m unittest discover -s tests
         env:
           SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./tests/start.ps1 -Shell powershell
+          ./tests/start.ps1 -Shell pwsh
+        env:
+          SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot

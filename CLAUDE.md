@@ -4,7 +4,8 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
 
 ## Layout
 
-- `app.py`: starts it. `simpilot/`: the server, standard library only.
+- `app.py`: starts it (`start.ps1` on Windows; keep it ASCII and working in Windows PowerShell 5.1).
+  `simpilot/`: the server, standard library only.
   - `plan.py` works out the timeline and every problem; the page only draws it.
   - `claude.py` runs the skill's steps through Claude Code; `ideas.py` asks for proposals as data and tries them.
   - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill.

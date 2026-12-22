@@ -19,12 +19,21 @@ You need Windows with the simulator for filming (planning works anywhere), Pytho
 [Claude Code](https://code.claude.com/docs), signed in once. The `media` plugin of Claude-Skills must be installed, or
 checked out next to this folder. There is nothing else to install.
 
+On Windows, in PowerShell, from this folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+The first time, it asks for the repository you use the skill in, and the app remembers it. To choose another one, add
+`-Repo <folder>`. If the skill isn't found, add `-Skill <folder of the sim-pilot skill>`. The app opens in your browser,
+and Ctrl+C stops it. Once the repository is known, a double-click on `sim-pilot.cmd` starts the app too.
+
+On another system, planning works with:
+
 ```bash
 python app.py --repo <the repository you use the skill in>
 ```
-
-On Windows, `sim-pilot.cmd` does the same. The repository is remembered, so `--repo` is needed once. The app opens in
-your browser. If it doesn't find the skill, add `--skill <folder of the sim-pilot skill>`.
 
 ## How it works
 
