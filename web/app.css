@@ -276,3 +276,4 @@ button.copybtn[data-state=done]{color:var(--good);border-color:var(--good)}
 .topbar .fullscreen{box-shadow:none;border-color:transparent;background:none;color:var(--soft)}
 @media(hover:hover){.topbar .fullscreen:hover:not(:disabled){color:var(--ink)}}
 @media(max-width:719px){.topbar .fullscreen{display:none}}
+.map .plane,.strip .now{pointer-events:none}.mapbox .live{padding:4px 8px;border-bottom:1px solid var(--line)}

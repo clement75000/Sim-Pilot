@@ -193,6 +193,26 @@ class App:
                     out.append({"path": os.path.relpath(full, root).replace(os.sep, "/"), "kind": kind.split("/")[0], "size": info.st_size, "at": info.st_mtime})
         return sorted(out, key=lambda f: -f["at"])[:400]
 
+    def live(self, run):
+        """Where this run's aircraft is now, from the last line its pilot wrote; None when no pilot flies it."""
+        folder, root = self.claude.flown(), self.runs.folder(run)
+        try:
+            if not folder or os.path.commonpath([os.path.abspath(folder), root]) != root:
+                return {"flying": False}
+            with open(os.path.join(folder, "pilot.jsonl"), "rb") as f:
+                f.seek(max(0, f.seek(0, os.SEEK_END) - 8192))
+                lines = f.read().decode("utf-8", "replace").splitlines()
+        except (OSError, ValueError):
+            return {"flying": False}
+        for line in reversed(lines):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and all(isinstance(r.get(k), (int, float)) for k in ("lat", "lon")):
+                return {"flying": True, **{k: r.get(k) for k in ("t", "lat", "lon", "alt_ft", "agl_ft", "gs", "hdg", "track", "phase", "ground")}}
+        return {"flying": True}
+
     def places(self, words):
         try:
             got = store.fetch_json("https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"name": words[:80], "count": 8}))
@@ -370,6 +390,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("GET", "runs", True):
                 sc, version = app.runs.read(run)
                 return {"scenario": sc, "version": version, "library": app.library(run)}
+            case ("GET", "live", True):
+                return app.live(run)
             case ("GET", "version", True):
                 return {"version": app.runs.read(run)[1]}
             case ("PUT", "runs", True):
