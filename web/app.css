@@ -128,15 +128,26 @@ details summary{cursor:pointer;min-height:32px}
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
 button.stop:disabled{opacity:.65}
 .say{white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Consolas,monospace;background:var(--mid);padding:10px}
-.steps li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px 12px;align-items:center;border-top:1px solid var(--line);padding:12px 8px}
-.steps .num{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1.5px solid var(--line);font-size:14px;font-weight:700;color:var(--soft);align-self:start;font-variant-numeric:tabular-nums}.steps .num .icon{width:16px;height:16px}
+/* The steps as a route on a chart: green where it is flown, dashed magenta where it is still planned. */
+.steps{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:16px}
+.steps li{position:relative;grid-column:1/-1;display:grid;grid-template-columns:subgrid;row-gap:8px;align-items:center;padding:12px 0}.steps li>button{justify-self:stretch}
+.steps li[data-next=true] .leg{grid-column:2/-1}
+.steps li:not(:last-child)::before{content:"";position:absolute;left:13px;top:26px;bottom:-26px;border-left:2px dashed var(--mag);opacity:.55}
+.steps li[data-done=true]:not(:last-child)::before{border-left-style:solid;border-color:var(--good);opacity:1}
+.steps .num{position:relative;z-index:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--edge);background:var(--bg);font-size:14px;font-weight:700;color:var(--soft);align-self:start;font-variant-numeric:tabular-nums}.steps .num .icon{width:16px;height:16px}
 .steps li[data-done=true] .num{background:var(--goodsoft);border-color:var(--good);color:var(--good)}
-.steps li[data-next=true]{background:var(--magsoft);border-radius:var(--r);border-top-color:transparent}.steps li[data-next=true]+li{border-top-color:transparent}.steps li[data-next=true] .num{background:var(--mag);border-color:var(--mag);color:var(--onmag)}
+.steps .leg{display:grid;gap:2px}.steps .leg p{max-width:62ch}
+.steps li[data-next=true]{padding-block:16px 20px}.steps li[data-next=true]::before{top:30px}
+.steps li[data-next=true] .num{width:32px;height:32px;margin-left:-2px;margin-top:-2px;background:var(--mag);border-color:var(--mag);color:var(--onmag);box-shadow:0 0 0 5px var(--magsoft)}
+.steps li[data-next=true] h3{font-size:20px;line-height:1.25}.steps li[data-next=true] .leg{gap:6px}.steps li[data-next=true] .leg>div{padding-top:6px}
 .nextword{color:var(--mag);font-weight:700}@media(min-width:1001px){.body.work{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
 .did{display:grid;gap:8px;padding:8px 0}.did .does{color:var(--soft);font-size:14px}.did .says{white-space:pre-wrap}
 .files{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}.file{margin:0}.file video,.file img{display:block;width:100%;max-height:320px;object-fit:contain;background:var(--low)}.file audio{width:100%}
 .file figcaption{font-size:14px;overflow-wrap:anywhere;padding-top:4px}.filesets{padding:20px 16px 48px;display:grid;gap:16px;align-content:start}.filesets .fold{padding:0}.filesets .foldbody{padding-bottom:20px}
-@media(max-width:560px){.steps li{grid-template-columns:28px minmax(0,1fr)}.steps li>button{grid-column:2;justify-self:start}}
+@media(max-width:560px){.steps{grid-template-columns:28px minmax(0,1fr)}.steps li>button{grid-column:2;justify-self:start}}
+/* What is beside the steps: one list, every line the same height. */
+.work .side>details{border-top:1px solid var(--line)}.work .side>details:last-child{border-bottom:1px solid var(--line)}
+.work .side>details>summary{min-height:48px;padding-block:12px}.work .side>details>:not(summary){padding-bottom:16px}.work .side>details+details{margin-top:-16px}
 /* ideas and usage */
 .ideas{padding:16px;border-bottom:1px solid var(--line);background:var(--low);display:grid;gap:12px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}
