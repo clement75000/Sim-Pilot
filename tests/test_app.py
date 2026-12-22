@@ -292,7 +292,6 @@ class Served(unittest.TestCase):
         self.assertEqual(self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": " "})[0], 422)
 
     def test_stop_waits_for_the_pilot_and_a_restart_finds_the_work(self):
-        from sim import FLYING
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
         pilot = os.path.join(self.repo, "out", "media", run, "pilot")
         os.makedirs(pilot)
@@ -301,21 +300,19 @@ class Served(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/runs", {"invent": True})[0], 409)
         again = claude.Claude(store.Runs(self.repo), self.data)  # the app was closed and opened
         self.assertEqual(again.running(), run)
-        with open(FLYING, "w") as f:
-            f.write(f"out/media/{run}/pilot")
+        flying = threading.Event()  # the heartbeat file is shared with a real pilot: never touch it here
+        flying.set()
+        self.app.claude.flown = lambda: pilot if flying.is_set() else None
+        pid = again.load(run)["turns"][-1]["pid"]
+        t = threading.Thread(target=self.app.claude.end, args=(run, 0, 20, 1))
+        t.start()
         try:
-            pid = again.load(run)["turns"][-1]["pid"]
-            work = self.app.claude.load(run)
-            t = threading.Thread(target=self.app.claude.end, args=(run, 0, 20, 1))
-            t.start()
             time.sleep(1.5)
             self.assertTrue(os.path.exists(os.path.join(pilot, "STOP")))
             self.assertTrue(claude.alive(pid))  # not before the aircraft is handed back
-            os.remove(FLYING)
-            t.join(15)
         finally:
-            if os.path.exists(FLYING):
-                os.remove(FLYING)
+            flying.clear()  # the pilot hands the aircraft back
+            t.join(15)
         self.assertFalse(claude.alive(pid))
         self.assertTrue(self.wait(run)["turns"][-1]["stopped"])
 
