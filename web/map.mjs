@@ -5,7 +5,7 @@ import { useWidth } from './parts.mjs';
 const SIZE = 256;
 const px = (lat, lon, z) => { const n = SIZE * 2 ** z, s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180); return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
 const geo = (x, y, z) => { const n = SIZE * 2 ** z; return [(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI, (((x / n) * 360 + 360) % 360) - 180]; };
-const LAYERS = {
+export const LAYERS = {
   terrain: { name: 'Terrain map', max: 17, url: (z, x, y) => `https://${'abc'[(x + y) % 3]}.tile.opentopomap.org/${z}/${x}/${y}.png`, credit: html`Map data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM. Map style: © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)` },
   streets: { name: 'Street map', max: 19, url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, credit: html`© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors` },
   none: { name: 'No map', max: 19 },

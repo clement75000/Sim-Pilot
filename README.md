@@ -51,13 +51,22 @@ python app.py --repo <the repository you use the skill in>
 
 The amounts are Claude Code's estimates at API prices, not a bill. With a subscription, requests count against your
 plan's limits, which Claude Code reports with each request. Ideas use Sonnet and stop at $0.50 each; change both under
-Usage. A cost limit for steps never applies to filming, reviewing or finishing: it would leave an aircraft flying.
+Settings. A cost limit for steps never applies to filming, reviewing or finishing: it would leave an aircraft flying.
+
+## Other devices
+
+To use the app from a tablet or phone, such as one beside the simulator, turn on **Settings, Other devices**. It then
+also listens on your local network and shows its address and a 6-digit pairing code. Open the address on the device
+and type the code. A code works for one device, for 10 minutes, and stops after 5 wrong tries; new codes, removing
+devices and turning it off are done on the computer only. A paired device can do all you can, Claude's steps
+included, so pair only your own. The connection is not encrypted: use it on a network you trust, such as your home.
+Windows may ask whether Python may use the network the first time: allow it for private networks.
 
 ## Privacy
 
-The app listens on your computer only. Coordinates of your route go to open-meteo.com for ground heights, place
-searches go there too, and the map loads tiles from OpenTopoMap or OpenStreetMap (choose "No map" to stop that). What
-you ask, and the flight, go to Claude through Claude Code.
+The app listens on your computer only, unless you turn on other devices (above). Coordinates of your route go to
+open-meteo.com for ground heights, place searches go there too, and the map loads tiles from OpenTopoMap or
+OpenStreetMap (choose "No map" to stop that). What you ask, and the flight, go to Claude through Claude Code.
 
 ## Licence
 

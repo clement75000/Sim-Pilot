@@ -212,7 +212,7 @@ class Ideas:
         if row.get("stopped"):
             out["error"] = "Stopped."
         elif r and r.get("subtype") == "error_max_budget_usd":
-            out["error"] = "It reached the cost limit for one idea. Raise it under Usage."
+            out["error"] = "It reached the cost limit for one idea. Raise it under Settings."
         elif r and (r.get("is_error") or not isinstance(data, dict)):
             out["error"] = str(r.get("result") or "Claude gave no usable answer. Ask again.")[:600]
         elif not r and not out["busy"]:

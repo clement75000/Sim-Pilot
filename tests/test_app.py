@@ -3,6 +3,7 @@ import copy
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -339,6 +340,101 @@ class Served(unittest.TestCase):
         y([(1.0, 1.0)])
         time.sleep(0.2)
         self.assertEqual(y.state()["error"], "no network")
+
+
+class OtherDevices(unittest.TestCase):
+    """The listener for the local network, seen here on 127.0.0.1 as if it were the computer's network address."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo, self.data = os.path.join(self.tmp.name, "repo"), os.path.join(self.tmp.name, "data")
+        os.makedirs(self.repo)
+        os.environ["MEDIA_LEDGER"] = os.path.join(self.tmp.name, "history.jsonl")
+        self.app = server.App(self.repo, self.data, h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")], find=lambda: ["127.0.0.1"])
+        self.app.lan.state["port"] = 0  # any free port for the test
+        threading.Thread(target=self.app.http.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.app.close()
+        os.environ.pop("MEDIA_LEDGER", None)
+        self.tmp.cleanup()
+
+    def ask(self, method, path, body=None, remote=False, key=None, **headers):
+        port = self.app.lan_port if remote else self.app.port
+        host = f"127.0.0.1:{port}"
+        cookie = (f"simpilotlan{port}={key}" if key else None) if remote else f"simpilot{port}={self.app.token}"
+        base = {"Cookie": cookie, "Host": host, "User-Agent": "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/604.1"}
+        if body is not None:
+            base.update({"Content-Type": "application/json", "Origin": f"http://{host}"})
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        c.request(method, path, None if body is None else json.dumps(body), {k: v for k, v in {**base, **headers}.items() if v is not None})
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        return r.status, json.loads(raw) if r.headers.get_content_type() == "application/json" else raw, r.headers
+
+    def test_off_until_turned_on(self):
+        self.assertEqual(self.ask("GET", "/api/lan")[1]["running"], False)
+        self.assertIsNone(self.app.lan_http)
+
+    def test_a_device_pairs_once_with_the_code(self):
+        view = self.ask("PUT", "/api/lan", {"on": True})[1]
+        self.assertTrue(view["running"])
+        code = view["code"]["digits"]
+        self.assertRegex(code, r"^\d{6}$")
+        # unpaired: the pairing page and nothing else
+        status, page, _ = self.ask("GET", "/", remote=True)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Pair this device", page)
+        status, body, _ = self.ask("GET", "/api/runs", remote=True)
+        self.assertEqual((status, body.get("pair")), (401, True))
+        self.assertEqual(self.ask("GET", "/files/x/a.md", remote=True)[0], 401)
+        self.assertEqual(self.ask("GET", "/api/runs", remote=True, Host="evil.example")[0], 403)
+        self.assertEqual(self.ask("POST", "/api/pair", {"code": code}, remote=True, Origin="http://evil.example")[0], 403)
+        wrong = "000000" if code != "000000" else "111111"
+        self.assertEqual(self.ask("POST", "/api/pair", {"code": wrong}, remote=True)[0], 403)
+        status, body, head = self.ask("POST", "/api/pair", {"code": code}, remote=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["name"], "iPad, Safari")
+        self.assertIn("HttpOnly", head["Set-Cookie"])
+        key = re.search(r"simpilotlan\d+=([^;]+)", head["Set-Cookie"]).group(1)
+        self.assertEqual(self.ask("GET", "/api/runs", remote=True, key=key)[0], 200)
+        self.assertEqual(self.ask("POST", "/api/runs", {"name": "From the tablet"}, remote=True, key=key)[0], 200)
+        # the code worked once
+        self.assertEqual(self.ask("POST", "/api/pair", {"code": code}, remote=True)[0], 403)
+        # a device can't manage the others, nor show codes
+        self.assertEqual(self.ask("PUT", "/api/lan", {"on": False}, remote=True, key=key)[0], 403)
+        self.assertEqual(self.ask("POST", "/api/lan", {"code": True}, remote=True, key=key)[0], 403)
+        self.assertTrue(self.ask("GET", "/api/lan", remote=True, key=key)[1]["remote"])
+        # the computer sees it, and the key is not kept
+        devices = self.ask("GET", "/api/lan")[1]["devices"]
+        self.assertEqual([d["name"] for d in devices], ["iPad, Safari"])
+        self.assertNotIn("hash", devices[0])
+        with open(os.path.join(self.data, "lan.json"), encoding="utf-8") as f:
+            self.assertNotIn(key, f.read())
+        # removed: out at once
+        self.ask("POST", "/api/lan", {"remove": devices[0]["id"]})
+        self.assertEqual(self.ask("GET", "/api/runs", remote=True, key=key)[0], 401)
+
+    def test_a_code_dies_after_five_wrong_tries(self):
+        code = self.ask("PUT", "/api/lan", {"on": True})[1]["code"]["digits"]
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.assertEqual(self.ask("POST", "/api/pair", {"code": wrong}, remote=True)[0], 403)
+        self.assertEqual(self.ask("POST", "/api/pair", {"code": code}, remote=True)[0], 403)
+        self.assertIsNone(self.ask("GET", "/api/lan")[1]["code"])
+
+    def test_a_device_can_forget_itself_and_off_closes_the_door(self):
+        code = self.ask("PUT", "/api/lan", {"on": True})[1]["code"]["digits"]
+        head = self.ask("POST", "/api/pair", {"code": code}, remote=True)[2]
+        key = re.search(r"simpilotlan\d+=([^;]+)", head["Set-Cookie"]).group(1)
+        self.assertEqual(self.ask("POST", "/api/lan", {"forget": True}, remote=True, key=key)[0], 200)
+        self.assertEqual(self.ask("GET", "/api/runs", remote=True, key=key)[0], 401)
+        port = self.app.lan_port
+        self.ask("PUT", "/api/lan", {"on": False})
+        with self.assertRaises(OSError):
+            http.client.HTTPConnection("127.0.0.1", port, timeout=3).request("GET", "/")
+        self.assertEqual(self.ask("POST", "/api/lan", {"code": True})[0], 409)
 
 
 if __name__ == "__main__":

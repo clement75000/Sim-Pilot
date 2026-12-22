@@ -7,6 +7,7 @@ export async function call(method, path, body) {
     throw Object.assign(new Error('Sim Pilot is not answering. Is it still running?'), { status: 0 });
   }
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && data.pair) location.replace('/'); // this device was removed: back to pairing
   if (!r.ok) throw Object.assign(new Error(data.error || `Error ${r.status}`), { status: r.status, ...data, message: data.error });
   return data;
 }

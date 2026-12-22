@@ -1,34 +1,56 @@
 import { html, render, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
+import { Settings, Usage } from './account.mjs';
 import { call, Editor } from './editor.mjs';
 import { Ask, Concepts, Ideas, useIdeas } from './ideas.mjs';
 import { Flight, Scene, Shots, Story } from './sections.mjs';
+import { Icon, loadRuns, Segments, setPref, Shell, useMedia, usePrefs, useRuns } from './shell.mjs';
 import { Strip } from './strip.mjs';
-import { Meter, Usage, Usual } from './usage.mjs';
-import { Files, useWork, waiting, Work } from './work.mjs';
+import { Meter, Usual } from './usage.mjs';
+import { Files, Talk, useWork, waiting, Work } from './work.mjs';
 import { tabOf, title } from './words.mjs';
 
 const STATES = { planned: 'Planned', footage: 'Has footage', filmed: 'Filmed' };
+const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const when = (id) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(id); return m ? DAY.format(new Date(+m[1], m[2] - 1, +m[3])) : ''; };
 const open = (id) => { location.hash = `#/${encodeURIComponent(id)}`; };
 
+/** A flight as a card (grid) or a row (list). The whole card opens it; Copy sits above that. */
+function FlightCard({ r, copy }) {
+  const name = title(r.slug), link = r.error ? name : html`<a href=${`#/${encodeURIComponent(r.id)}`}>${name}</a>`;
+  return html`<li class="run" key=${r.id}>
+    <div class="what"><h3>${link}</h3><p class=${r.error ? 'bad small' : 'small soft'}>${r.error ?? (r.question || 'No story yet')}</p></div>
+    <div class="where small">${r.place && html`<span>${r.place}</span>`}${r.aircraft && html`<span class="soft">${r.aircraft}</span>`}</div>
+    <div class="when small">${STATES[r.state] && html`<span class="badge" data-state=${r.state}>${STATES[r.state]}</span>`}<span class="soft">${when(r.id)}</span></div>
+    ${!r.error && html`<button class="copy" aria-label=${`Copy ${name}`} onClick=${() => copy(r)}><${Icon} name="copy" /><span>Copy</span></button>`}</li>`;
+}
+
 function Runs() {
-  const [data, setData] = useState(null), [why, setWhy] = useState(''), [name, setName] = useState(''), [copy, setCopy] = useState(null), [idea, setIdea] = useState(''), [busy, setBusy] = useState(false);
+  const { data, why: wrong } = useRuns(), prefs = usePrefs();
+  const [why, setWhy] = useState(''), [name, setName] = useState(''), [copy, setCopy] = useState(null), [idea, setIdea] = useState(''), [busy, setBusy] = useState(false), [find, setFind] = useState('');
   const field = useRef();
-  const load = () => call('GET', 'runs').then((d) => { setData(d); setWhy(''); }, (e) => setWhy(e.message));
-  useEffect(() => { document.title = 'Sim Pilot'; load(); addEventListener('focus', load); return () => removeEventListener('focus', load); }, []);
+  useEffect(() => { document.title = 'Sim Pilot'; }, []);
   const create = async (e) => { e.preventDefault(); try { open((await call('POST', 'runs', { name, copy: copy?.id })).id); } catch (x) { setWhy(x.message); } };
   const ideas = useIdeas('', null);
-  const make = async (concept) => { setBusy(true); try { open((await call('POST', 'runs', { invent: true, concept })).id); } catch (x) { setWhy(x.message); } setBusy(false); };
-  return html`<div class="runs"><header><form class="idea stack" onSubmit=${(e) => { e.preventDefault(); ideas.ask('concepts', idea); }}><h1>What shall we film next?</h1>
-        <label class="f"><span>A place, an aircraft or an idea. Leave it empty for a surprise.</span><textarea value=${idea} placeholder="A Skyhawk escapes the Inn valley before a storm closes it" onInput=${(e) => setIdea(e.target.value)} /></label>
-        <div class="row"><button class="go" disabled=${ideas.busy}>Show me three flights</button><${Usual} step="concepts" /></div></form>
-      <div class="stack side"><${Meter} /><form class="new" onSubmit=${create}><label class="f"><span>${copy ? `Copy of ${title(copy.slug)}` : 'Or plan it yourself'}</span><input ref=${field} value=${name} placeholder="Name of the flight" onInput=${(e) => setName(e.target.value)} /></label>
-        <button class="go" disabled=${!name.trim()}>${copy ? 'Create the copy' : 'Start blank'}</button>${copy && html`<button type="button" onClick=${() => setCopy(null)}>Cancel</button>`}</form></div></header>
-    ${ideas.why && html`<p class="bad" role="alert" style=${{ padding: '12px 16px' }}>${ideas.why}</p>`}<${Concepts} ideas=${ideas} choose=${make} busy=${busy} />
-    <main>${why && html`<p class="bad" role="alert" style=${{ padding: '12px 0' }}>${why}</p>`}
-      ${data && !data.runs.length && html`<div class="empty"><h2>No flights yet</h2><p>Each one is saved in ${data.folder}, where the sim-pilot skill in Claude Code finds it too.</p></div>`}
-      ${data?.runs.map((r) => html`<article class="run" key=${r.id}><div><h2>${r.error ? title(r.slug) : html`<a href=${`#/${encodeURIComponent(r.id)}`}>${title(r.slug)}</a>`}</h2><p class=${r.error ? 'bad small' : 'small soft'}>${r.error ?? (r.question || 'No story yet')}</p></div>
-        <div class="where small">${r.place}${r.place && r.aircraft && html`<br />`}${r.aircraft}</div><span class="small">${STATES[r.state] ?? ''}</span>
-        ${!r.error && html`<button onClick=${() => { setCopy(r); setName(''); field.current.focus(); scrollTo(0, 0); }}>Copy</button>`}</article>`)}</main></div>`;
+  const make = async (concept) => { setBusy(true); try { const id = (await call('POST', 'runs', { invent: true, concept })).id; loadRuns(); open(id); } catch (x) { setWhy(x.message); } setBusy(false); };
+  const startCopy = (r) => { setCopy(r); setName(''); field.current.focus(); scrollTo(0, 0); };
+  const words = find.trim().toLowerCase(), all = data?.runs ?? [];
+  const shown = words ? all.filter((r) => [title(r.slug), r.question, r.place, r.aircraft].some((x) => x && String(x).toLowerCase().includes(words))) : all;
+  return html`<${Shell} page="flights" crumbs=${[['Flights']]}><div class="page flights">
+      <section class="hero"><form class="panel compose stack" onSubmit=${(e) => { e.preventDefault(); ideas.ask('concepts', idea); }}><h1>What shall we film next?</h1>
+          <label class="f"><span>A place, an aircraft or an idea. Leave it empty for a surprise.</span><textarea value=${idea} placeholder="A Skyhawk escapes the Inn valley before a storm closes it" onInput=${(e) => setIdea(e.target.value)} /></label>
+          <div class="row"><button class="go" disabled=${ideas.busy}>Show me three flights</button><${Usual} step="concepts" /></div></form>
+        <form class="panel new stack" onSubmit=${create}><h2>${copy ? `Copy ${title(copy.slug)}` : 'Or plan it yourself'}</h2><div class="inline"><label class="f"><span>Name of the flight</span><input ref=${field} value=${name} placeholder="Evening circuit" onInput=${(e) => setName(e.target.value)} /></label>
+          <button class="go" disabled=${!name.trim()}>${copy ? 'Create the copy' : 'Start blank'}</button></div>${copy && html`<button type="button" class="quiet" onClick=${() => setCopy(null)}>Cancel the copy</button>`}<p class="small soft">${copy ? 'A new flight with the same route, shots and story, to change as you like.' : 'An empty timeline to plan by hand. Ideas from Claude stay one click away.'}</p></form></section>
+      ${ideas.why && html`<p class="bad" role="alert">${ideas.why}</p>`}<${Concepts} ideas=${ideas} choose=${make} busy=${busy} />
+      <main class="stack">
+        <div class="toolbar"><h2>Your flights</h2>${all.length > 0 && html`<span class="count">${all.length}</span>`}
+          ${all.length > 0 && html`<label class="search"><${Icon} name="search" /><span class="sr">Find a flight</span><input type="search" value=${find} placeholder="Find a flight" onInput=${(e) => setFind(e.target.value)} /></label>
+          <${Segments} label="Show flights as" value=${prefs.view} set=${(v) => setPref('view', v)} options=${[['grid', 'Cards', 'grid'], ['list', 'List', 'list']]} />`}</div>
+        ${(why || wrong) && html`<p class="bad" role="alert">${why || wrong}</p>`}
+        ${!data && !wrong && html`<ul class="cardgrid" aria-hidden="true">${[1, 2, 3].map((n) => html`<li class="run skeleton" key=${n}></li>`)}</ul>`}
+        ${data && !all.length && html`<div class="panel empty"><h3>No flights yet</h3><p class="soft">Describe one above and Claude offers three, or start a blank one and plan it yourself. Each flight is saved in</p><code>${data.folder}</code><p class="soft">where the sim-pilot skill in Claude Code finds it too.</p></div>`}
+        ${all.length > 0 && !shown.length && html`<div class="panel empty"><h3>No flight matches "${find.trim()}"</h3><p class="soft">It looks in the names, stories, places and aircraft.</p><button type="button" onClick=${() => setFind('')}>Show all the flights</button></div>`}
+        ${shown.length > 0 && html`<ul class=${prefs.view === 'list' ? 'panel list' : 'cardgrid'}>${shown.map((r) => html`<${FlightCard} key=${r.id} r=${r} copy=${startCopy} />`)}</ul>`}</main></div><//>`;
 }
 
 const TABS = [['work', 'Make it'], ['story', 'Story'], ['scene', 'Scene'], ['flight', 'Flight'], ['shots', 'Shots'], ['files', 'Files']];
@@ -36,6 +58,7 @@ const SAVED = { saved: 'Saved', waiting: 'Saving', saving: 'Saving', failed: 'No
 
 function Plan({ run }) {
   const [ed, setEd] = useState(null), [, tick] = useState(0), [why, setWhy] = useState(''), [tab, setTab] = useState(null), [sel, setSel] = useState(null), [all, setAll] = useState(false), [preview, setPreview] = useState(null);
+  const prefs = usePrefs(), wide = useMedia('(min-width: 1280px)'), [talkOpen, setTalkOpen] = useState(false);
   useEffect(() => {
     let editor, gone = false;
     call('GET', `runs/${encodeURIComponent(run)}`).then((d) => {
@@ -58,8 +81,9 @@ function Plan({ run }) {
   }, [run]);
   const [work, look] = useWork(run, () => { tick((n) => n + 1); ed?.lookOutside(); });
   const ideas = useIdeas(run, ed);
-  if (why) return html`<div class="empty" style=${{ padding: '40px 16px' }}><h2>This flight can't be opened</h2><p class="bad">${why}</p><a class="button" href="#/">Back to the flights</a></div>`;
-  if (!ed) return html`<p class="loading">Opening the flight</p>`;
+  const crumbs = [['Flights', '#/'], [ed ? title(ed.scenario.slug || run) : 'Flight']];
+  if (why) return html`<${Shell} page="flights" run=${run} crumbs=${crumbs}><div class="page"><div class="panel empty"><h2>This flight can't be opened</h2><p class="bad">${why}</p><a class="button" href="#/">Back to the flights</a></div></div><//>`;
+  if (!ed) return html`<${Shell} page="flights" run=${run} crumbs=${crumbs}><div class="page"><p class="soft">Opening the flight</p></div><//>`;
 
   const select = (s, go) => { setSel(s); if (s && (go || s.kind === 'shot' || s.p !== undefined || s.kind === 'leg')) setTab(s.kind === 'shot' ? 'shots' : 'flight'); };
   const goTo = (p) => {
@@ -68,14 +92,18 @@ function Plan({ run }) {
     else setTab(tabOf(p.at));
   };
   const r = ed.result, bad = r?.problems ?? [], shown = all ? bad : bad.slice(0, 3), heights = r?.heights;
-  const question = waiting(work), planning = !['work', 'files'].includes(tab);
+  const question = waiting(work), planning = !['work', 'files'].includes(tab), busy = !!work?.turns.at(-1)?.busy;
   const flush = async () => { await ed.save(); if (ed.saved !== 'saved') throw new Error('Your changes are not saved yet. Settle that first, then send it again.'); };
   const shownEd = preview ? { scenario: preview.scenario, result: preview.result, edit() {} } : ed;
   const Section = { story: Story, scene: Scene, flight: Flight, shots: Shots }[tab];
   const v = ed.verdict, skipped = v?.notes.some((n) => /not checked/.test(n));
-  return html`<div><header class="top"><a class="button" href="#/">Flights</a><h1>${title(ed.scenario.slug || run)}</h1>
-      <span class=${`small ${ed.saved === 'failed' || ed.saved === 'conflict' ? 'bad' : 'soft'}`} role="status">${SAVED[ed.saved]}</span>
-      <div class="row push"><${Meter} run=${run} /><button disabled=${!ed.past.length} onClick=${() => ed.undo()}>Undo</button><button disabled=${!ed.future.length} onClick=${() => ed.redo()}>Redo</button></div></header>
+  const talk = wide ? prefs.talk : talkOpen, toggle = () => (wide ? setPref('talk', !prefs.talk) : setTalkOpen(!talkOpen));
+  const actions = html`<span class=${`small saved ${ed.saved === 'failed' || ed.saved === 'conflict' ? 'bad' : 'soft'}`} role="status">${SAVED[ed.saved]}</span>
+    <span class="wide-only"><${Meter} run=${run} /></span>
+    <button type="button" class="iconbtn" aria-label="Undo" disabled=${!ed.past.length} onClick=${() => ed.undo()}><${Icon} name="undo" /></button>
+    <button type="button" class="iconbtn" aria-label="Redo" disabled=${!ed.future.length} onClick=${() => ed.redo()}><${Icon} name="redo" /></button>
+    <button type="button" class="talkbtn" aria-pressed=${talk} aria-controls="talk" onClick=${toggle}><${Icon} name="chat" /><span class="label">Conversation</span>${(busy || question) && html`<span class="dot" role="img" aria-label=${busy ? 'Claude is working' : 'Claude is waiting for you'}></span>`}</button>`;
+  return html`<${Shell} page="flights" run=${run} crumbs=${crumbs} actions=${actions} meter=${false}><div class="workspace" data-talk=${talk}><div class="desk">
     ${ed.saved === 'conflict' && html`<div class="conflict row" role="alert"><p>This flight was changed outside the app, perhaps by Claude Code, while you had changes of your own.</p><button onClick=${() => ed.takeTheirs()}>Load that version</button><button onClick=${() => ed.keepMine()}>Keep mine</button></div>`}
     ${ed.offline && html`<div class="conflict bad" role="alert">${ed.offline}</div>`}
     ${question && tab !== 'work' && html`<div class="conflict row" role="status"><p>${question}</p><button onClick=${() => setTab('work')}>Answer</button></div>`}
@@ -87,11 +115,13 @@ function Plan({ run }) {
       : html`<ul><li><b>Nothing left to fix here.</b> The full check also asks the simulator and the installed aircraft.</li></ul>`}
       ${bad.length > 0 && html`<${Ask} ideas=${ideas} kind="fix">Fix these with Claude<//>`}
       <button class="go" disabled=${ed.checking || ed.saved === 'conflict'} onClick=${() => ed.check()}>${ed.checking ? 'Checking' : 'Run the full check'}</button></div>`}
-    ${planning && v && html`<div class="verdict" role="status"><div class="row"><h2>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}</h2><button class="push" style=${{ minHeight: '44px', padding: '6px 14px', color: 'inherit' }} onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}>Close</button></div>
+    ${planning && v && html`<div class="verdict" role="status"><div class="row"><h2>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}</h2><button class="push" onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}>Close</button></div>
       <ul>${v.problems.map((p) => html`<li>${p}</li>`)}${v.notes.map((n) => html`<li class="small">${n}</li>`)}</ul></div>`}
-    ${planning && r && (r.notes.length > 0 || heights.error) && html`<details class="notes"><summary>${r.notes.length + (heights.error ? 1 : 0)} thing${r.notes.length + (heights.error ? 1 : 0) === 1 ? '' : 's'} to know</summary><ul style=${{ paddingBottom: '8px' }}>${heights.error && html`<li>Ground heights can't be fetched now, so the hatched parts are not checked against the terrain. It tries again by itself.</li>`}${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul></details>`}
+    ${planning && r && (r.notes.length > 0 || heights.error) && html`<details class="notes"><summary>${r.notes.length + (heights.error ? 1 : 0)} thing${r.notes.length + (heights.error ? 1 : 0) === 1 ? '' : 's'} to know<${Icon} name="chevron" /></summary><ul>${heights.error && html`<li>Ground heights can't be fetched now, so the hatched parts are not checked against the terrain. It tries again by itself.</li>`}${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul></details>`}
     <div class="tabs" role="tablist">${TABS.map(([k, n]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}>${n}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}</button>`; })}</div>
-    <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} />` : tab === 'files' ? html`<${Files} run=${run} work=${work} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>`;
+    <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} />` : tab === 'files' ? html`<${Files} run=${run} work=${work} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>
+    ${talk && html`<div id="talk" class="talkcol"><${Talk} run=${run} work=${work} look=${look} flush=${flush} close=${toggle} /></div>`}
+    ${talk && !wide && html`<button type="button" class="talkscrim" tabindex="-1" aria-hidden="true" onClick=${toggle}></button>`}</div><//>`;
 }
 
 function App() {
@@ -99,6 +129,7 @@ function App() {
   const [run, setRun] = useState(read);
   useEffect(() => { const on = () => { setRun(read()); scrollTo(0, 0); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
   if (location.hash === '#usage') return html`<${Usage} />`;
+  if (location.hash === '#settings') return html`<${Settings} />`;
   return run ? html`<${Plan} key=${run} run=${run} />` : html`<${Runs} />`;
 }
 const root = document.getElementById('app');

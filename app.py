@@ -66,7 +66,13 @@ def main():
         claude = app.claude.program()[-1]
     except store.Refused:
         claude = "not found. You can plan by hand, but ideas and the steps need it: https://code.claude.com/docs"
-    print(f"Runs:  {app.runs.root}\nSkill: {skill.find()}\nClaude Code: {claude}\nOpen:  {app.url}\nCtrl+C stops the app.", flush=True)
+    print(f"Runs:  {app.runs.root}\nSkill: {skill.find()}\nClaude Code: {claude}\nOpen:  {app.url}", flush=True)
+    if app.lan_http:
+        where = ", ".join(app.lan_view()["addresses"]) or "no network found"
+        print(f"Other devices: {where} (pair them under Settings, Other devices)", flush=True)
+    elif app.lan.state["on"]:
+        print(f"Other devices: {app.lan_error}", flush=True)
+    print("Ctrl+C stops the app.", flush=True)
     if not o.no_open:
         webbrowser.open(app.url)
     try:
