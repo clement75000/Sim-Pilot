@@ -116,6 +116,13 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .found button{box-shadow:none;font-weight:400;width:100%;justify-content:flex-start;text-align:left;border-color:var(--line);border-radius:0;margin-top:-1px}
 details summary{cursor:pointer;min-height:32px}
 @media(max-width:1000px){.body,.body.shots,.body.flight{grid-template-columns:minmax(0,1fr)}.mapcol{position:static}}
+/* Side by side, the page scrolls the strip away, then each column of a tab fills the view under the tabs and scrolls by itself. */
+@media(min-width:1001px) and (min-height:640px){
+  main>.body{height:calc(100dvh - var(--top) - var(--tabs));padding-bottom:0;grid-template-rows:minmax(0,1fr);align-items:stretch}
+  main>.body.flight{grid-template-rows:auto minmax(0,1fr)}
+  main>.body>*{min-height:0;overflow-y:auto;align-content:start;padding:4px 8px 48px;margin:-4px -8px 0}
+  main>.body>.viewbar{overflow:visible;padding:0;margin:0 0 -16px}
+  main>.body .mapcol{position:static}}
 @media(max-width:560px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.shotlist button.pick{grid-template-columns:76px minmax(0,1fr)}.shotlist .x{grid-column:2;font-weight:400}.tabs button{padding-inline:10px}.wps li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 /* work and files */
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
@@ -160,7 +167,7 @@ th a{color:inherit}
 .icon{width:20px;height:20px;flex:none}
 button.iconbtn,.iconbtn{width:44px;padding:0;flex:none}
 /* The window never scrolls: the content under the top bar is the one scroll region of a page. */
-.shell{--navw:256px;--top:56px;display:grid;grid-template-columns:var(--navw) minmax(0,1fr);height:100dvh;overflow:hidden;background:var(--page)}
+.shell{--navw:256px;--top:56px;--tabs:45px;display:grid;grid-template-columns:var(--navw) minmax(0,1fr);height:100dvh;overflow:hidden;background:var(--page)}
 .shell[data-nav=rail]{--navw:88px}
 .nav{position:sticky;top:0;height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:20px;padding:6px 12px 12px}
 .navhead{display:flex;align-items:center;gap:4px;min-height:44px}
