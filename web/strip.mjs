@@ -12,10 +12,10 @@ const LAYOUT = {
 };
 const MODES = [['full', 'Full'], ['compact', 'Compact'], ['hidden', 'Hide']];
 
-/** How tall the timeline is: chosen once for every flight, compact on phones until then. */
+/** How tall the timeline is: chosen once for every flight, compact on phones and short screens until then. */
 function useMode() {
-  const prefs = usePrefs(), phone = useMedia('(max-width: 719px)');
-  return [prefs.timeline ?? (phone ? 'compact' : 'full'), (v) => setPref('timeline', v)];
+  const prefs = usePrefs(), small = useMedia('(max-width: 719px), (max-height: 859px)');
+  return [prefs.timeline ?? (small ? 'compact' : 'full'), (v) => setPref('timeline', v)];
 }
 
 export function Strip(props) {
