@@ -34,4 +34,4 @@ When asked to commit, ship or merge, follow every step without asking again:
 3. Push and open a pull request into `master` with `gh pr create`: what changes, and how it was tested.
 4. Wait for the CI checks (`gh pr checks --watch`); fix any failure on the branch.
 5. Merge with a merge commit, deleting the branch: `gh pr merge --merge --delete-branch`.
-6. Switch back to `master` and pull.
+6. Switch back to `master`, pull, and delete the local branch if it is still there (`git branch -d <branch>`).
