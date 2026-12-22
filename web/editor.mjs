@@ -56,7 +56,9 @@ export class Editor {
     const k = Math.cos((p.lat * Math.PI) / 180), far = (q) => (q.lat - p.lat) ** 2 + ((q.lon - p.lon) * k) ** 2;
     const near = (list) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
     const ahead = after == null ? [] : s.filter((q) => q.t >= after - 20 && q.t <= after + 300);
-    const best = near(s), next = ahead.length ? near(ahead) : best;
+    // With nothing to go on, the earliest place about as near: a flight back to where it left starts at the start, not the end.
+    const d = Math.sqrt(far(near(s))) + 0.01, best = s.find((q) => Math.sqrt(far(q)) <= d);
+    const next = ahead.length ? near(ahead) : best;
     return (far(next) < far(best) * 4 + 1e-6 ? next : best).t; // jumps only when far off the expected part
   }
 
