@@ -13,7 +13,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers as h
-from simpilot import claude, ideas, plan, server, skill, store
+from simpilot import claude, ideas, plan, publish, server, skill, store
 
 
 class Planning(unittest.TestCase):
@@ -100,6 +100,85 @@ class Planning(unittest.TestCase):
         self.assertTrue(r["pending"])
         self.assertNotIn("terrain", h.codes(r))
 
+
+class Publishing(unittest.TestCase):
+    """The studio skill's publish/ folder, read into pieces and fields to paste. Its files are never changed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.folder = h.publish_kit(self.root)
+        self.kit = publish.kit(self.root)
+        self.by = {p["id"]: p for p in self.kit["pieces"]}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fields(self, piece):
+        return {(s["platform"], f["label"]): f for s in self.by[piece]["sections"] for f in s["fields"]}
+
+    def test_pieces_in_posting_order(self):
+        self.assertTrue(self.kit["ready"])
+        self.assertEqual([(p["id"], p["kind"]) for p in self.kit["pieces"]],
+                         [("youtube-flight.md", "youtube"), ("short-s1-saddle.md", "short"), ("social.md#reddit", "reddit"), ("social.md", "social"), ("odd.md", "other")])
+        self.assertEqual(self.kit["loose"], [])
+
+    def test_the_youtube_video(self):
+        p, f = self.by["youtube-flight.md"], self.fields("youtube-flight.md")
+        self.assertEqual(p["video"], "videos/flight.mp4")
+        self.assertEqual(p["pictures"], ["miniatures/flight-thumb-2-valley.jpg", "miniatures/flight-thumb-1-ridge.jpg"])  # the pick first
+        title = f[("YouTube", "Title")]
+        self.assertEqual(title["text"], "Can a Skyhawk Clear the Seefeld Saddle?")
+        self.assertEqual([o["text"] for o in title["options"]], ["Can a Skyhawk Clear the Seefeld Saddle?", "Over the Saddle"])
+        self.assertEqual(title["limit"], 100)
+        d = f[("YouTube", "Description")]
+        self.assertEqual(d["text"], "\nA Skyhawk looks for the low way out of the Inn valley.\nLivery: [LIVERY CREDIT]\n\nCHAPTERS\n0:00 Take-off".strip("\n"))
+        self.assertEqual((d["limit"], f[("YouTube", "Tags")]["limit"]), (5000, 500))
+        self.assertEqual(f[("YouTube", "Tags")]["count"], len("msfs 2020,cessna 172,innsbruck") + 4)  # quotes around the tags of two words
+        self.assertEqual(p["places"], ["YouTube"])
+        self.assertIn("Settings:", p["sections"][0]["notes"])  # about the piece, not to paste
+
+    def test_a_short_per_platform(self):
+        p, f = self.by["short-s1-saddle.md"], self.fields("short-s1-saddle.md")
+        self.assertEqual(f[("YouTube Shorts", "Title")]["text"], "Can it clear the saddle?")
+        self.assertEqual(f[("YouTube Shorts", "Description")]["text"], "Line one.\nLine two #MSFS2020")  # line breaks kept
+        self.assertEqual((f[("TikTok", "Caption")]["text"], f[("TikTok", "Caption")]["limit"]), ("A caption for TikTok #msfs", 2200))
+        self.assertEqual(p["pictures"][0], "miniatures/short-s1-saddle-cover-2-b.png")  # "Pick: cover 2"
+        self.assertEqual(p["places"], ["YouTube Shorts", "TikTok"])
+
+    def test_reddit_on_its_own(self):
+        f = self.fields("social.md#reddit")
+        self.assertEqual(f[("Reddit", "Title")]["text"], "I flew a Skyhawk through the Seefeld saddle")
+        self.assertEqual(f[("Reddit", "Body")]["text"], "The saddle is at 1,200 m.\n\nVideo: [VIDEO LINK]")
+        self.assertEqual(self.by["social.md#reddit"]["places"], ["r/flightsim", "r/MicrosoftFlightSim"])
+        self.assertEqual(self.by["social.md#reddit"]["pictures"], ["miniatures/card-1200x630.png"])
+        x = self.fields("social.md")
+        self.assertEqual([k[1] for k in x], ["Post 1", "Post 2"])
+        self.assertEqual(x[("X / Bluesky", "Post 1")]["limit"], 280)
+
+    def test_the_index_and_the_placeholders(self):
+        r = self.kit["readme"]
+        self.assertEqual(r["before"], ["**The livery.** Fill in `[LIVERY CREDIT]` in `youtube-flight.md`.", "Read each subreddit's rules."])
+        self.assertEqual(r["order"], ["The video.", "The Short the day after."])
+        self.assertEqual([n["name"] for n in r["notes"]], ["Not verified"])
+        self.assertEqual({x["name"]: x["files"] for x in self.kit["placeholders"]},
+                         {"[LIVERY CREDIT]": ["README.md", "youtube-flight.md"], "[VIDEO LINK]": ["social.md"]})
+
+    def test_odd_files_never_raise_and_nothing_changes(self):
+        self.assertEqual(self.by["odd.md"]["places"], ["Posted"])
+        for name, text in h.KIT.items():
+            with open(os.path.join(self.folder, name), encoding="utf-8") as f:
+                self.assertEqual(f.read(), text)
+        self.assertEqual(publish.kit(os.path.join(self.root, "nowhere"))["ready"], False)
+
+    def test_without_a_kit_the_finished_files_show(self):
+        import shutil
+        shutil.rmtree(self.folder)
+        for n in ["final.mp4", "cut-music.mp4", "raw/take.mp4", "thumbs/t1.jpg", "segments/a.mp4"]:
+            os.makedirs(os.path.dirname(os.path.join(self.root, n)), exist_ok=True)
+            open(os.path.join(self.root, n), "wb").close()
+        k = publish.kit(self.root)
+        self.assertEqual((k["ready"], k["loose"]), (False, ["cut-music.mp4", "final.mp4", "thumbs/t1.jpg"]))
 
 class Served(unittest.TestCase):
     def setUp(self):
@@ -326,6 +405,34 @@ class Served(unittest.TestCase):
                 f.write(b"x" * 10)
         return root
 
+    def test_what_a_flight_hands_over_to_post(self):
+        run = self.ask("POST", "/api/runs", {"name": "Over the saddle"})[1]["id"]
+        root = os.path.join(self.repo, "out", "media", run)
+        h.publish_kit(root)
+        got = self.ask("GET", f"/api/publish/{run}")[1]
+        self.assertEqual((got["ready"], len(got["pieces"]), got["values"], got["posted"]), (True, 5, {}, {}))
+        # Filled in once, for every flight; a value that isn't a placeholder is not kept
+        self.assertEqual(self.ask("PUT", "/api/publish", {"values": {"[VIDEO LINK]": "https://youtu.be/x", "nonsense": "y"}})[1]["values"], {"[VIDEO LINK]": "https://youtu.be/x"})
+        posted = self.ask("PUT", f"/api/publish/{run}", {"piece": "social.md#reddit", "place": "r/flightsim", "posted": True, "link": "https://reddit.com/r/flightsim/1"})[1]["posted"]
+        at = posted["social.md#reddit|r/flightsim"]["at"]
+        posted = self.ask("PUT", f"/api/publish/{run}", {"piece": "social.md#reddit", "place": "r/flightsim", "posted": True, "link": "https://reddit.com/r/flightsim/2"})[1]["posted"]
+        self.assertEqual(posted["social.md#reddit|r/flightsim"], {"at": at, "link": "https://reddit.com/r/flightsim/2"})  # the day it was posted stays
+        again = server.App(self.repo, self.data, h.hills, command=self.app.claude.command)
+        try:
+            self.assertEqual(again.kit(run)["values"], {"[VIDEO LINK]": "https://youtu.be/x"})
+            self.assertEqual(list(again.kit(run)["posted"]), ["social.md#reddit|r/flightsim"])
+        finally:
+            again.http.server_close()
+        self.assertEqual(self.ask("PUT", f"/api/publish/{run}", {"piece": "social.md#reddit", "place": "r/flightsim", "posted": False})[1]["posted"], {})
+        self.assertEqual(self.ask("PUT", "/api/publish/nowhere", {"piece": "a", "place": "b", "posted": True})[0], 404)
+        # Explorer opens only on a file of this flight
+        self.assertEqual(self.ask("POST", f"/api/reveal/{run}", {"path": "../../../x"})[0], 404)
+        self.assertEqual(self.ask("POST", f"/api/reveal/{run}", {"path": "publish/videos/none.mp4"})[0], 404)
+        # The copy files are served as text for the reader
+        status, body, head = self.ask("GET", f"/files/{run}/publish/social.md")
+        self.assertEqual((status, head.get_content_type()), (200, "text/plain"))
+        self.assertIn("Reddit".encode(), body)
+
     def test_delete_what_a_flight_made(self):
         self.app.claude.flown = lambda: None  # the heartbeat file is shared with a real pilot: never touch it here
         run = self.ask("POST", "/api/runs", {"invent": True, "idea": "x"})[1]["id"]
@@ -516,6 +623,7 @@ class OtherDevices(unittest.TestCase):
         self.assertEqual(self.ask("PUT", "/api/lan", {"on": False}, remote=True, key=key)[0], 403)
         self.assertEqual(self.ask("POST", "/api/lan", {"code": True}, remote=True, key=key)[0], 403)
         self.assertTrue(self.ask("GET", "/api/lan", remote=True, key=key)[1]["remote"])
+        self.assertEqual(self.ask("POST", "/api/reveal/x", {"path": "a.mp4"}, remote=True, key=key)[0], 403)  # no folders opened from a tablet
         # the computer sees it, and the key is not kept
         devices = self.ask("GET", "/api/lan")[1]["devices"]
         self.assertEqual([d["name"] for d in devices], ["iPad, Safari"])

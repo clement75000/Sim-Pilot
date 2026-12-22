@@ -7,13 +7,14 @@ import { refresh, Usual, usedText } from './usage.mjs';
 import { Md } from './md.mjs';
 import { CopyButton, Fold, Head, Icon } from './shell.mjs';
 import { ft } from './words.mjs';
+import { useReader } from './reader.mjs';
 
 export const STEP_ICONS = { invent: 'ai', film: 'video', review: 'eye', cut: 'cut', music: 'music', finish: 'flag', ask: 'chat' };
 export const STEPS = [
   ['invent', 'Invent', 'Writes the story, the route and the shots. Nothing is flown yet.', 'Invent the flight'],
   ['film', 'Film', 'Saves your flight, sets the scene, then flies and films by itself. The simulator must be running with Shot Director. Hands off the controls, and keep this window off the filmed screen.', 'Film it'],
   ['review', 'Review', 'Looks at every shot and films the bad ones again, up to three tries.', 'Review the footage'],
-  ['cut', 'Cut', 'Makes the video, at least two Shorts, thumbnails and the text to publish.', 'Make the cut'],
+  ['cut', 'Cut', 'Makes the video, at least two Shorts, thumbnails and the text to publish. They are laid out in Publish, ready to post.', 'Make the cut'],
   ['music', 'Music', 'Makes a few samples. You listen and pick one, then it scores the film.', 'Make the music'],
   ['finish', 'Finish', 'Restores your own flight, keeps the lessons and the new camera moves.', 'Finish the run'],
 ];
@@ -50,23 +51,23 @@ export function useWork(run, onEnd) {
 const url = (run, path) => `/files/${encodeURIComponent(run)}/${path.split('/').map(encodeURIComponent).join('/')}`;
 const size = (n) => (n > 1e6 ? `${ft(n / 1e6)} MB` : `${ft(Math.max(1, n / 1e3))} kB`);
 
-export function File({ run, f }) {
+export function File({ run, f, read }) {
   const src = `${url(run, f.path)}?v=${Math.round(f.at)}`, name = f.path.split('/').at(-1);
   return html`<figure class=${`file ${f.kind}`}>
     ${f.kind === 'video' ? html`<video controls preload="metadata" src=${src} />` : f.kind === 'audio' ? html`<audio controls preload="none" src=${src} />`
       : f.kind === 'image' ? html`<a href=${src} target="_blank" rel="noopener"><img loading="lazy" src=${src} alt=${name} /></a>` : ''}
-    <figcaption>${f.kind === 'text' ? html`<a href=${src} target="_blank" rel="noopener"><${Icon} name="open" />${f.path}</a>` : f.path} <span class="soft">${size(f.size)}</span></figcaption></figure>`;
+    <figcaption>${f.kind === 'text' ? html`<a href=${src} target="_blank" rel="noopener" onClick=${read && f.path.endsWith('.md') ? (e) => { e.preventDefault(); read(f.path); } : undefined}><${Icon} name=${read && f.path.endsWith('.md') ? 'text' : 'open'} />${f.path}</a>` : f.path} <span class="soft">${size(f.size)}</span></figcaption></figure>`;
 }
 
 const KINDS = [['video', 'Videos', 'video'], ['audio', 'Sound', 'music'], ['image', 'Pictures', 'image'], ['text', 'Texts', 'text']];
 
-/** What the flight made, a fold per kind: the first kind there is opens by itself, the others on a click. */
-export function Files({ work, run, space }) {
-  const files = work?.files ?? [], first = KINDS.find(([k]) => files.some((f) => f.kind === k))?.[0];
-  return html`<div class="filesets">${!files.length && html`<p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p>`}${KINDS.map(([k, n, icon]) => {
+/** What the flight made along the way, a fold per kind; publish/, what gets posted, is in the Publish tab. */
+export function Files({ work, run, space, publish }) {
+  const files = (work?.files ?? []).filter((f) => !f.path.startsWith('publish/')), first = KINDS.find(([k]) => files.some((f) => f.kind === k))?.[0], [read, reader] = useReader(run, {});
+  return html`<div class="filesets"><p class="small soft withicon"><${Icon} name="flag" /><span>What Claude made along the way. What to post (the finished videos, thumbnails and texts) is in <button type="button" class="quiet" onClick=${publish}>Publish</button>.</span></p>${reader}${!files.length && html`<p class="soft withicon"><${Icon} name="folder" />Videos, sound, pictures and texts of this flight appear here as Claude makes them.</p>`}${KINDS.map(([k, n, icon]) => {
     const some = files.filter((f) => f.kind === k);
     return some.length > 0 && html`<${Fold} key=${k} name=${n} icon=${icon} open=${k === first} meta=${`${some.length} file${some.length === 1 ? '' : 's'}, ${size(some.reduce((a, f) => a + (f.size || 0), 0))}`}>
-      <div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div><//>`;
+      <div class="files">${some.map((f) => html`<${File} key=${f.path} run=${run} f=${f} read=${read} />`)}</div><//>`;
   })}${files.length > 0 && html`<div><button type="button" onClick=${space}><${Icon} name="trash" />Free up space</button></div>`}</div>`;
 }
 
@@ -80,7 +81,7 @@ function Cards({ run, turn, find, send, locked }) {
 }
 
 /** `say`: the draft shared with the conversation. `docked`: the conversation is beside it, with its own box for the draft. */
-export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked }) {
+export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked, publish }) {
   const [why, setWhy] = useState(''), [sending, setSending] = useState(false);
   if (!work) return html`<p class="loading">Looking at what was done</p>`;
   const last = work.turns.at(-1), busy = last?.busy, locked = busy || sending || !!work.elsewhere;
@@ -120,6 +121,7 @@ export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked })
         ${!busy && last.refused.length > 0 && html`<div class="row"><button class="go" disabled=${locked} onClick=${() => send('ask', 'I allowed what was refused. Go on.', last.refused.map((x) => x.rule))}><${Icon} name="allow" />Allow and go on</button><span class="small soft">From now on, for this flight, Claude may ${[...new Set(last.refused.map((x) => { const m = /^\w+\((.+) \*\)$/.exec(x.rule); return m ? `run any ${m[1]} command` : `use ${x.rule}`; }))].join(', ')} without asking</span></div>`}
         ${!busy && last.options.length > 0 && html`<div class="row">${last.options.map((o) => html`<button disabled=${locked} onClick=${() => send('ask', o)}>${o}</button>`)}</div>`}</section>`}
       ${answer && composer}
+      ${work.done.includes('cut') && !busy && html`<div class="readypub row" role="status"><${Icon} name="flag" /><div><b>Ready to publish</b><p class="small soft">The video, the Shorts, their thumbnails and every text to paste, by platform.</p></div><button class="go push" onClick=${publish}><${Icon} name="next" />Open Publish</button></div>`}
       <section class="stack" aria-labelledby="steps-head"><div class="row"><h2 id="steps-head" class="ih"><${Icon} name="flights" /><span>The steps of a flight</span></h2><span class="small soft push">${done} of ${STEPS.length} done</span></div>
         ${!last && html`<p class="soft">Start with Invent, or plan the flight yourself in the other sections, with ideas from Claude where you want them, and only have it filmed.</p>`}
         <ol class="steps route">${STEPS.map(([k, n, what, go], i) => { const did = work.done.includes(k), on = k === next; return html`<li key=${k} data-next=${on} data-done=${did}><span class="num" aria-hidden="true">${did ? html`<${Icon} name="check" />` : i + 1}</span><div class="leg"><h3 class="ih"><span>${n}</span>${did ? html`<span class="small good withicon"><${Icon} name="done" />done</span>` : on && html`<span class="small nextword">next</span>`}</h3><p class=${on ? '' : 'small soft'}>${what}</p><${Usual} step=${k} />

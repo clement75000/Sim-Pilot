@@ -20,7 +20,7 @@ import threading
 import time
 import urllib.parse
 
-from . import claude, ideas, lan, plan, skill, store
+from . import claude, ideas, lan, plan, publish, skill, store
 from .store import Refused
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -45,6 +45,7 @@ class App:
         self.lan, self.lan_http, self.lan_port, self.lan_error = lan.Lan(folder, find), None, None, None
         self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
         self.claude = claude.Claude(self.runs, folder, command)
+        self.publishing = publish.Publishing(folder)
         self.ideas = ideas.Ideas(self)
         self.token = secrets.token_urlsafe(24)
         self.jobs = threading.Lock()  # one conversation with the simulator at a time
@@ -192,6 +193,22 @@ class App:
                         continue
                     out.append({"path": os.path.relpath(full, root).replace(os.sep, "/"), "kind": kind.split("/")[0], "size": info.st_size, "at": info.st_mtime})
         return sorted(out, key=lambda f: -f["at"])[:400]
+
+    # What a run hands over to post ---------------------------------------------------------------------
+    def kit(self, run):
+        root = self.runs.folder(run)
+        return {**publish.kit(root), "values": dict(self.publishing.values), "posted": self.publishing.of(run)}
+
+    def reveal(self, run, path):
+        """Shows a file of the run in Explorer, selected: where to drag it from into an upload page."""
+        root = os.path.realpath(self.runs.folder(run))
+        full = os.path.realpath(os.path.join(root, str(path or "")))
+        if not full.startswith(root + os.sep) or not os.path.exists(full):
+            raise Refused(404, "That file is not in this flight's folder.")
+        if os.name != "nt":
+            raise Refused(404, "Showing a file in its folder works on Windows only.")
+        subprocess.Popen(["explorer", f"/select,{full}"])  # explorer answers 1 even when it worked
+        return {"ok": True}
 
     # Deleting what a run made ---------------------------------------------------------------------------
     def in_use(self, run):
@@ -502,6 +519,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return app.assess(run, body.get("scenario"))
             case ("POST", "check", True):
                 return app.check(run)
+            case ("GET", "publish", True):
+                return app.kit(run)
+            case ("PUT", "publish", False):
+                values = body.get("values") if isinstance(body.get("values"), dict) else {}
+                return {"values": app.publishing.fill(values)}
+            case ("PUT", "publish", True):
+                app.runs.folder(run)
+                return {"posted": app.publishing.mark(run, body.get("piece"), body.get("place"), body.get("posted") is True, body.get("link"))}
+            case ("POST", "reveal", True) if self.remote:
+                raise Refused(403, "Only the computer that runs Sim Pilot can open its folders.")
+            case ("POST", "reveal", True):
+                return app.reveal(run, body.get("path"))
             case ("GET", "clean", True):
                 return app.outputs(run)
             case ("POST", "clean", True):
