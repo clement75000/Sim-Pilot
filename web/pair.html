@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pair this device, Sim Pilot</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="pairing">
+<main class="panel pairbox">
+  <p class="brand"><img src="icon.svg" alt="" width="28" height="28">Sim Pilot</p>
+  <h1>Pair this device</h1>
+  <p class="soft">On the computer that runs Sim Pilot, open <b>Settings</b>, then <b>Other devices</b>, and type the code shown there.</p>
+  <form id="pair" class="stack">
+    <label class="f"><span>Pairing code, 6 digits</span>
+      <input id="code" class="digits" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required autofocus></label>
+    <p id="why" class="bad" role="alert" hidden></p>
+    <button class="go" id="go">Pair</button>
+  </form>
+  <p class="small soft">A device pairs once. Anyone who pairs can do everything Sim Pilot does on the computer, including starting Claude, so pair only your own devices.</p>
+</main>
+<script type="module" src="pair.mjs"></script>
+</body>
+</html>

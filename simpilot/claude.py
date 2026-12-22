@@ -327,7 +327,7 @@ class Claude:
                 text, block = split_answer(r.get("result") if isinstance(r.get("result"), str) else "")
                 row.update(block, text=text, refused=[x for x in map(rule_for, r.get("permission_denials") or []) if x["rule"]])
                 if r.get("subtype") == "error_max_budget_usd":
-                    row.update(error="It reached the cost limit you set for one request, and stopped there. Raise the limit under Usage, or send the request again to go on.", done=False)
+                    row.update(error="It reached the cost limit you set for one request, and stopped there. Raise the limit under Settings, or send the request again to go on.", done=False)
                 elif r.get("is_error") or r.get("subtype") not in (None, "success"):
                     row.update(error=text or "Claude Code stopped with an error.", text="", done=False)
             elif not busy and not t.get("stopped"):

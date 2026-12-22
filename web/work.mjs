@@ -3,6 +3,8 @@ import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { Ask } from './ideas.mjs';
 import { refresh, Usual, usedText } from './usage.mjs';
+import { Md } from './md.mjs';
+import { Icon } from './shell.mjs';
 import { ft } from './words.mjs';
 
 export const STEPS = [
@@ -100,7 +102,7 @@ export function Work({ run, work, look, flush, ideas, ed }) {
           <div><button class="stop" disabled=${work.stopping} onClick=${stop}>${work.stopping ? 'Stopping' : 'Stop'}</button></div>`}
         <p class="small soft">${usedText(last.used)}</p>
         ${last.error && html`<p class="bad">${last.error}</p>`}
-        ${last.text && html`<div class="say">${last.text}</div>`}
+        ${last.text && html`<${Md} class="say" text=${last.text} />`}
         ${!busy && files(last.files).length > 0 && html`<div class="files">${files(last.files).map((f) => html`<${File} key=${f.path} run=${run} f=${f} />`)}</div>`}
         ${!busy && last.cards.length > 0 && html`<${Cards} key=${work.turns.length} run=${run} turn=${last} find=${files} locked=${locked} send=${(x) => send('ask', x)} />`}
         ${!busy && last.refused.map((x) => html`<div class="beat" key=${x.what}><p>Claude wanted to do this, and it was refused:</p><pre>${x.what}</pre></div>`)}
@@ -109,9 +111,49 @@ export function Work({ run, work, look, flush, ideas, ed }) {
       ${!busy && html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); if (say.trim()) send('ask', say); }}><label class="f"><span>${last?.question ? 'Or answer in your own words' : 'Ask for something, or for a change'}</span>
         <textarea value=${say} placeholder=${last?.question ? '' : 'Make the turn more dramatic, with a storm coming in'} onInput=${(e) => setSay(e.target.value)} /></label><div><button disabled=${locked || !say.trim()}>${sending ? 'Sending' : 'Send'}</button></div></form>`}
       ${steps.length > 0 && html`<details><summary>What Claude did</summary><ol class="did">${steps.map((s) => html`<li class=${s.kind}>${s.text}</li>`)}</ol></details>`}
-      ${work.turns.length > 1 && html`<details><summary>Earlier requests</summary><ol class="did">${work.turns.slice(0, -1).reverse().map((t) => html`<li><b>${NAMES[t.step]}${t.asked ? `: ${t.asked}` : ''}</b> <span class="small soft">${usedText(t.used)}</span><div class="say">${t.error ?? (t.stopped ? 'Stopped' : t.text)}</div></li>`)}</ol></details>`}
+      ${work.turns.length > 1 && html`<details><summary>Earlier requests</summary><ol class="did">${work.turns.slice(0, -1).reverse().map((t) => html`<li><b>${NAMES[t.step]}${t.asked ? `: ${t.asked}` : ''}</b> <span class="small soft">${usedText(t.used)}</span>${t.error || t.stopped ? html`<p class="say">${t.error ?? 'Stopped'}</p>` : html`<${Md} class="say" text=${t.text} />`}</li>`)}</ol></details>`}
     </div>
     <div class="stack">${ed.scenario.legs.length > 0 && html`<div class="stack"><h2>Before you film</h2><p class="small soft">A demanding viewer looks for what would make people leave, and proposes the repair.</p><${Ask} ideas=${ideas} kind="critic">Ask a critic<//></div>`}<h2>The steps of a flight</h2><ol class="steps">${STEPS.map(([k, n, what, go]) => html`<li key=${k} data-next=${k === next}><div><h3>${n}${work.done.includes(k) && html` <span class="small soft">done</span>`}</h3><p class="small soft">${what}</p><${Usual} step=${k} /></div>
         <button class=${k === next && !last?.question ? 'go' : ''} disabled=${locked} onClick=${() => send(k, k === 'invent' ? say : '')}>${work.done.includes(k) ? 'Do it again' : go}</button></li>`)}</ol>
       <details><summary>What Claude may do by itself</summary><p class="small" style=${{ paddingTop: '6px' }}>It works under your own Claude Code account, in your repository. It may read and change files there, search the web, and run Python, Node and ffmpeg, which is how the skill flies, films and edits. For any other command it stops, and you decide here. It never uploads or posts anything: the skill forbids it.</p></details></div></div>`;
+}
+
+const at = (t) => new Date(t * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** The conversation with Claude for this flight, in order: what was asked, what it did, what it said. A reply goes on from the last request. */
+export function Talk({ run, work, look, flush, close }) {
+  const [say, setSay] = useState(''), [why, setWhy] = useState(''), [sending, setSending] = useState(false), end = useRef();
+  const turns = work?.turns ?? [], last = turns.at(-1), busy = !!last?.busy, locked = busy || sending || !!work?.elsewhere;
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [turns.length, last?.steps.length, busy]);
+  useEffect(() => { const esc = (e) => { if (e.key === 'Escape' && matchMedia('(max-width: 1279px)').matches) close(); }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc); }, [close]);
+  const send = async (e) => {
+    e.preventDefault();
+    if (!say.trim()) return;
+    setSending(true);
+    setWhy('');
+    try { await flush(); await call('POST', `work/${encodeURIComponent(run)}`, { step: 'ask', say, allow: [] }); setSay(''); } catch (x) { setWhy(x.message); }
+    setSending(false);
+    look();
+  };
+  return html`<aside class="talk" aria-label="Conversation with Claude">
+    <header class="talkhead"><${Icon} name="chat" /><div><h2>Conversation</h2><p class="small soft">${!work ? 'Looking' : busy ? 'Claude is working' : `${turns.length} request${turns.length === 1 ? '' : 's'}`}</p></div>
+      <button type="button" class="iconbtn" aria-label="Hide the conversation" onClick=${close}><${Icon} name="close" /></button></header>
+    <div class="thread" tabindex="0" role="log" aria-live="polite" aria-label="Messages">
+      ${work && !turns.length && html`<p class="soft small hint">Nothing asked yet. Steps and requests for this flight show up here, with what Claude did and said.</p>`}
+      ${turns.map((t, n) => {
+        const says = t.steps.filter((x) => x.kind === 'says'), extra = says.length && says.at(-1).text.trim() === t.text.trim() ? t.steps.slice(0, t.steps.lastIndexOf(says.at(-1))) : t.steps;
+        return html`<section class="turn" key=${n}>
+          <div class="msg me"><p><b>${NAMES[t.step] ?? t.step}</b>${t.asked && html`<br />${t.asked}`}</p><time class="small">${at(t.at)}</time></div>
+          ${extra.map((x) => (x.kind === 'says' ? html`<div class="msg claude"><${Md} text=${x.text} /></div>` : html`<p class="tool small"><${Icon} name="tool" /><span>${x.text}</span></p>`))}
+          ${t.busy && html`<p class="tool small working"><span class="pulse" aria-hidden="true"></span>Working</p>`}
+          ${t.error ? html`<div class="msg claude bad"><p>${t.error}</p></div>` : t.text && html`<div class="msg claude"><${Md} text=${t.text} /></div>`}
+          ${t.stopped && html`<p class="tool small">Stopped</p>`}
+          ${t.question && !t.busy && html`<p class="tool small ask">Claude asks: ${t.question}</p>`}
+          <p class="spent small soft">${usedText(t.used)}</p></section>`;
+      })}
+      <span ref=${end}></span></div>
+    <form class="talkform" onSubmit=${send}>${why && html`<p class="bad small" role="alert">${why}</p>`}${work?.elsewhere && html`<p class="small soft">Claude is working on another flight.</p>`}
+      <label class="sr" for="talk-say">Your message</label><textarea id="talk-say" rows="2" value=${say} placeholder=${last?.question ? 'Answer Claude' : 'Ask for something, or for a change'} disabled=${locked} onInput=${(e) => setSay(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(e); }} />
+      <button class="go iconbtn" aria-label="Send" disabled=${locked || !say.trim()}><${Icon} name="send" /></button></form>
+  </aside>`;
 }

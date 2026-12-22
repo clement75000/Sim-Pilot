@@ -2,6 +2,10 @@
 
 It listens on this computer only. Every request needs the cookie that the start address sets, and the
 right Host; every change also needs the page's own Origin. Other web pages can't reach it.
+
+When the user turns it on (Settings, Other devices), a second listener serves the local network. There a device
+gets the pairing page until it gives the code the computer shows; then it holds its own key (see lan.py). The same
+Host and Origin checks apply, and turning it on or off, showing codes and removing devices work on the computer only.
 """
 import hmac
 import http.server
@@ -13,9 +17,10 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 
-from . import claude, ideas, plan, skill, store
+from . import claude, ideas, lan, plan, skill, store
 from .store import Refused
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -35,8 +40,9 @@ MAX_BODY = 4_000_000
 
 
 class App:
-    def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None):
+    def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None, find=lan.addresses):
         folder = data or store.data_folder()
+        self.lan, self.lan_http, self.lan_port, self.lan_error = lan.Lan(folder, find), None, None, None
         self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
         self.claude = claude.Claude(self.runs, folder, command)
         self.ideas = ideas.Ideas(self)
@@ -53,6 +59,58 @@ class App:
         self.port = self.http.server_address[1]
         self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
         self.url = f"http://127.0.0.1:{self.port}/?key={self.token}"
+        if self.lan.state["on"]:
+            self.start_lan()
+
+    # Other devices -------------------------------------------------------------------------------------
+    def start_lan(self):
+        if self.lan_http:
+            return
+        app = self
+
+        class Remote(Handler):
+            remote = True
+
+        Remote.app = app
+        wanted = self.lan.state["port"]
+        try:
+            srv = Server(("0.0.0.0", wanted), Remote)
+        except OSError:
+            try:
+                srv = Server(("0.0.0.0", 0), Remote)  # taken: any free port, kept for next time
+            except OSError as e:
+                self.lan_error = f"The network can't be opened: {e}"
+                return
+        self.lan_http, self.lan_port, self.lan_error = srv, srv.server_address[1], None
+        if self.lan_port != wanted:
+            self.lan.state["port"] = self.lan_port
+            self.lan.save()
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def stop_lan(self):
+        srv, self.lan_http = self.lan_http, None
+        if srv:
+            srv.shutdown()
+            srv.server_close()
+
+    def set_lan(self, on):
+        self.lan.state["on"] = bool(on)
+        self.lan.save()
+        if on:
+            self.start_lan()
+            if self.lan_http and not self.lan.shown_code():
+                self.lan.new_code()
+        else:
+            self.stop_lan()
+            self.lan.code = None
+
+    def lan_view(self):
+        return self.lan.view(self.lan_port, bool(self.lan_http), self.lan_error)
+
+    def close(self):
+        self.stop_lan()
+        self.http.shutdown()
+        self.http.server_close()
 
     # What the pages ask for ---------------------------------------------------------------------------
     def takes(self, run=None):
@@ -151,6 +209,8 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     app = None
+    remote = False  # True on the listener for other devices
+    device = None
     server_version, sys_version = "SimPilot", ""
     timeout = 30
 
@@ -177,35 +237,67 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def same(self, given):
         return hmac.compare_digest((given or "").encode(), self.app.token.encode())
 
-    def cookie(self):
-        name = f"simpilot{self.app.port}="
+    def cookie(self, name=None):
+        name = (name or f"simpilot{self.app.port}") + "="
         return next((c.strip()[len(name):] for c in self.headers.get("Cookie", "").split(";") if c.strip().startswith(name)), "")
+
+    def hosts(self):
+        return self.app.lan.hosts(self.app.lan_port) if self.remote else self.app.hosts
+
+    def read_body(self):
+        if self.command == "GET":
+            return None
+        if self.headers.get("Origin") not in {f"http://{h}" for h in self.hosts()}:
+            raise Refused(403, "Wrong origin.")
+        if self.headers.get_content_type() != "application/json":
+            raise Refused(415, "JSON only.")
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= size <= MAX_BODY:
+            raise Refused(413, "Too large.")
+        body = json.loads(self.rfile.read(size) or b"{}")
+        if not isinstance(body, dict):
+            raise Refused(400, "An object is expected.")
+        return body
+
+    def let_in_device(self, url):
+        """On the network: a paired device goes on; any other gets the pairing page, and may only pair. True when answered."""
+        if self.app.lan_http is None:
+            raise Refused(503, "Sim Pilot is not open to other devices now.")
+        name = f"simpilotlan{self.app.lan_port}"
+        self.device = self.app.lan.device(self.cookie(name))
+        if self.device:
+            return False
+        if self.command == "POST" and url.path == "/api/pair":
+            body = self.read_body()
+            try:
+                key, device = self.app.lan.pair(body.get("code"), self.headers.get("User-Agent"), self.client_address[0])
+            except Refused:
+                time.sleep(0.5)  # slower guessing, on top of the few tries a code allows
+                raise
+            self.reply(200, {"ok": True, "name": device["name"]}, Set_Cookie=f"{name}={key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
+            return True
+        if self.command == "GET" and not url.path.startswith(("/api/", "/files/")):
+            self.page("/pair.html" if url.path == "/" else url.path)
+            return True
+        raise Refused(401, "This device is not paired with Sim Pilot. Open the address again to pair it.", pair=True)
 
     def handle_any(self):
         try:
-            if self.headers.get("Host") not in self.app.hosts:
+            if self.headers.get("Host") not in self.hosts():
                 raise Refused(403, "Wrong address.")
             url = urllib.parse.urlsplit(self.path)
             query = dict(urllib.parse.parse_qsl(url.query))
-            if self.command == "GET" and url.path == "/" and "key" in query:
+            if self.remote:
+                if self.let_in_device(url):
+                    return
+            elif self.command == "GET" and url.path == "/" and "key" in query:
                 if not self.same(query["key"]):
                     raise Refused(403, "This address is from an earlier start. Use the one the app printed last.")
                 self.reply(303, b"", "text/plain", Location="/", Set_Cookie=f"simpilot{self.app.port}={self.app.token}; HttpOnly; SameSite=Strict; Path=/")
                 return
-            if not self.same(self.cookie()):
+            elif not self.same(self.cookie()):
                 raise Refused(401, "Open the app with the address it printed when it started.")
-            body = None
-            if self.command != "GET":
-                if self.headers.get("Origin") not in {f"http://{h}" for h in self.app.hosts}:
-                    raise Refused(403, "Wrong origin.")
-                if self.headers.get_content_type() != "application/json":
-                    raise Refused(415, "JSON only.")
-                size = int(self.headers.get("Content-Length") or 0)
-                if not 0 <= size <= MAX_BODY:
-                    raise Refused(413, "Too large.")
-                body = json.loads(self.rfile.read(size) or b"{}")
-                if not isinstance(body, dict):
-                    raise Refused(400, "An object is expected.")
+            body = self.read_body()
             if url.path.startswith("/api/"):
                 self.reply(200, self.api(url.path[5:], query, body))
             elif self.command == "GET" and url.path.startswith("/files/"):
@@ -290,6 +382,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return app.airport(body.get("icao"))
             case ("GET", "places", False):
                 return {"places": app.places(query.get("q", ""))}
+            case ("GET", "lan", False):
+                return {"remote": True, "device": {"id": self.device["id"], "name": self.device["name"]}} if self.remote else app.lan_view()
+            case ("POST", "lan", False) if self.remote:  # a device may only forget itself
+                if body.get("forget"):
+                    app.lan.remove(self.device["id"])
+                    return {"ok": True}
+                raise Refused(403, "Only the computer that runs Sim Pilot can do that.")
+            case ("PUT", "lan", False) if not self.remote:
+                app.set_lan(body.get("on"))
+                return app.lan_view()
+            case ("POST", "lan", False):
+                if body.get("code"):
+                    if not app.lan_http:
+                        raise Refused(409, "Turn on other devices first.")
+                    app.lan.new_code()
+                if body.get("remove"):
+                    app.lan.remove(str(body["remove"]))
+                return app.lan_view()
+            case ("PUT", "lan", False):
+                raise Refused(403, "Only the computer that runs Sim Pilot can do that.")
         raise Refused(404, "Not found.")
 
     def page(self, path):
