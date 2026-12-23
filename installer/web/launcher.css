@@ -1,0 +1,47 @@
+/* The launcher's window, on top of the app's own styles (app/app.css). */
+body.launcher{background:var(--page);min-height:100vh;display:flow-root}
+.lw{max-width:1080px;margin-inline:auto;padding:20px 20px 32px;display:grid;gap:16px}
+.lhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.lhead h1{font-size:22px;line-height:1.2;display:flex;align-items:center;gap:10px}
+.lhead .ver{font-size:14px;color:var(--soft);font-weight:400}
+.lgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(300px,2fr);gap:16px;align-items:start}
+.card{padding:18px 20px;display:grid;gap:12px;align-content:start}
+.card h2{font-size:17px;display:flex;align-items:center;gap:8px}
+.card.lead{border-top:4px solid var(--mag)}
+.state{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--line);flex:none}
+.dot[data-on=true]{background:var(--good)}.dot[data-bad=true]{background:var(--bad)}
+.url{font:14px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;color:var(--soft)}
+.checks{display:grid}
+.check{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.check:first-child{border-top:0}
+.check .mark{font-weight:700;text-align:center;line-height:1}
+.check[data-ok=true] .mark{color:var(--good)}.check[data-ok=false][data-need=true] .mark{color:var(--bad)}.check[data-ok=false][data-need=false] .mark{color:var(--soft)}
+.check b{font-size:15px}
+.check .detail{grid-column:2;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.check button{grid-row:1/span 2;grid-column:3;min-height:36px;padding:4px 12px;font-size:14px}
+.sub{font-size:13px;font-weight:700;color:var(--soft);text-transform:uppercase;letter-spacing:.04em;padding-top:8px}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;box-shadow:none;min-height:38px}
+.seg button[aria-pressed=true]{background:var(--mag);color:var(--onmag)}
+.job{padding:14px 20px;display:grid;gap:8px;border-left:4px solid var(--mag)}
+.job[data-state=failed]{border-left-color:var(--bad)}.job[data-state=done]{border-left-color:var(--good)}
+.job ol{display:grid;gap:2px;font-size:14px}.job li::before{content:"\2713  ";color:var(--good)}
+.job[data-state=running] li:last-child::before{content:"\2026  ";color:var(--mag)}
+.log{font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}
+details summary{cursor:pointer;color:var(--soft);font-size:14px}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button.danger.go{background:var(--bad);border-color:var(--bad);color:var(--bg)}
+.notes{font-size:14px;color:var(--soft);white-space:pre-wrap;max-height:120px;overflow:auto}
+.setup{max-width:620px;margin:6vh auto 0;padding:28px 32px;display:grid;gap:16px;border-top:4px solid var(--mag)}
+.setup h1{font-size:26px;line-height:1.2}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--soft)}
+.bye{max-width:520px;margin:20vh auto 0;padding:28px;text-align:center}
+@media(max-width:820px){.lgrid{grid-template-columns:minmax(0,1fr)}.lw{padding:12px}.setup{margin-top:12px;padding:20px}}
+.lw.alert{padding-bottom:0}
+/* A path keeps its end in sight: the ellipsis goes first. */
+.check .detail[data-path=true]{direction:rtl;text-align:left}
+/* Pairing: the code is read across a desk. */
+.url.big{font-size:16px;color:var(--ink);font-weight:700}
+.pair .digits{font:700 34px/1.1 ui-monospace,Consolas,monospace;letter-spacing:.08em;color:var(--mag)}
+.check.device .detail{white-space:normal}
