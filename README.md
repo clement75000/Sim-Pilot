@@ -13,7 +13,33 @@ Claude Code does the work behind them, with your own account.
 - **What it costs, always in sight.** Tokens and estimated cost of each request, flight, step and model, what a step
   usually costs before you start it, your plan's limits, a model choice and a cost limit.
 
-## Start
+## Install on Windows
+
+Download `sim-pilot-<version>-win-x64.zip` from the [latest release](https://github.com/clement75000/Sim-Pilot/releases/latest),
+unzip it, and double-click **Sim Pilot.cmd**. The **Sim Pilot launcher** opens and installs Sim Pilot for you only, in
+`%LOCALAPPDATA%\Programs\Sim Pilot`: no administrator rights, a Start menu shortcut (and one on the desktop if you
+like), and an entry in **Settings, Apps** to remove it. Then the zip can go. From the Start menu, the launcher:
+
+- **checks what Sim Pilot needs**, each with a fix: Claude Code (install, sign in), the sim-pilot skill (installed
+  through Claude Code), the flights folder (a folder picker), and for filming and the cut ffmpeg, Node.js and the
+  simulator. The installs go through winget, each in its own window.
+- **starts Sim Pilot** and opens it in your browser, by itself if you like; **Stop** ends the app only, never a step
+  Claude is doing or a flight being flown.
+- **pairs other devices**: turns them on or off, shows the address and the 6-digit pairing code (and a new one),
+  and lists the paired devices with **Remove**, as **Settings, Other devices** does in the app.
+- **updates** to the latest **Stable** release or to **Development** (the newest commit on `master`), and goes back
+  to the previous version. While this repository is private, updates need the GitHub CLI, signed in (`gh auth login`).
+- **uninstalls**, and if you choose deletes the settings and paired devices too. Your flights always stay.
+
+Nothing in the zip is a program of ours: it brings the official embeddable Python, signed by the Python Software
+Foundation, and the rest is Python, HTML and one `.cmd`. Windows' Smart App Control blocks unsigned programs it
+doesn't know; it lets these run. Sim Pilot's steps use that Python too when the computer has no other.
+
+To release, set `__version__` in `simpilot/__init__.py`, merge, and push the tag `v<version>`: the **release**
+workflow tests, builds with `installer/build.py`, checks every program in the zip is signed, tries an install and
+publishes the release. Run it by hand to get the zips as an artifact only.
+
+## Start from this folder
 
 You need Windows with the simulator for filming (planning works anywhere), Python 3.10 or later, and
 [Claude Code](https://code.claude.com/docs), signed in once: the `claude` command, or else its VS Code extension. The skill comes from the `media` plugin of Claude-Skills:
