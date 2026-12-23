@@ -143,7 +143,10 @@ button.stop:disabled{opacity:.65}
 .nextword{color:var(--mag);font-weight:700}
 /* Make it: the steps keep one place (a pane of their own when wide, first when narrow); what Claude does and says is beside them.
    Only the next or running step explains itself; the others are one line, their words kept for screen readers. */
-@media(min-width:1001px){.body.work{grid-template-columns:minmax(320px,400px) minmax(0,1fr)}.work .now{max-width:880px}.work .jump{display:none}}
+@media(min-width:1001px){.body.work{grid-template-columns:minmax(340px,420px) minmax(0,1fr);column-gap:32px}.work .now{max-width:880px}.work .jump{display:none}
+  /* The steps' pane is tinted and ruled off, out to the edges of the tab. */
+  main>.body.work>.rail{align-self:stretch;margin:-24px 0 -48px -16px;padding:24px 20px 48px 16px;background:var(--page);border-right:1px solid var(--line)}}
+@media(min-width:1001px) and (min-height:640px){main>.body.work>.rail{margin-bottom:0}}
 .steps li:not([data-next=true]):not([data-running=true]){padding-block:8px}
 .steps li:not([data-next=true]):not([data-running=true]) .leg{gap:0}
 .steps li[data-running=true]{padding-block:16px 20px}.steps li[data-running=true] .leg{grid-column:2/-1;gap:6px}.steps li[data-running=true] h3{font-size:20px;line-height:1.25}
