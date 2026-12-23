@@ -78,14 +78,13 @@ class App:
             srv = Server(("0.0.0.0", wanted), Remote)
         except OSError:
             try:
-                srv = Server(("0.0.0.0", 0), Remote)  # taken: any free port, kept for next time
+                # Taken: any free port, for this start only. The usual one is tried again next time, so
+                # one clash (another Sim Pilot still closing) doesn't move the devices' address for good.
+                srv = Server(("0.0.0.0", 0), Remote)
             except OSError as e:
                 self.lan_error = f"The network can't be opened: {e}"
                 return
         self.lan_http, self.lan_port, self.lan_error = srv, srv.server_address[1], None
-        if self.lan_port != wanted:
-            self.lan.state["port"] = self.lan_port
-            self.lan.save()
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def stop_lan(self):
