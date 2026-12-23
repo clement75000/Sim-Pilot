@@ -23,6 +23,7 @@ import build  # noqa: E402
 import core  # noqa: E402
 import icon  # noqa: E402
 import launcher  # noqa: E402
+import qr  # noqa: E402
 
 
 def read(path):
@@ -237,6 +238,35 @@ class Needs(Isolated):
         self.assertFalse({c["id"]: c["ok"] for c in found}["ffmpeg"])
 
 
+class QrCodes(unittest.TestCase):
+    # The QR code of "http://192.168.1.10:4392/" with mask 0, as the qrcode package of npm draws it (version 2, level M).
+    ADDRESS = [
+        "1111111000101001101111111", "1000001011100101001000001", "1011101000001001001011101", "1011101000000000001011101",
+        "1011101010010001101011101", "1000001000110101101000001", "1111111010101010101111111", "0000000001101101000000000",
+        "1010101000101110000010010", "0101010011100010001100001", "1001001100010110101110111", "1101110001000100111110010",
+        "0001001001101111101101011", "0101110001111110011101001", "1001001010011000110110111", "0100100111001101011101010",
+        "1010001001011111111111000", "0000000011110110100011111", "1111111000000111101010011", "1000001000001111100011000",
+        "1011101010111110111110000", "1011101000000011110010100", "1011101011101011110011001", "1000001001000110110011010",
+        "1111111011100110111100011"]
+
+    def test_an_address_is_encoded_module_for_module_as_a_reference_encoder_does(self):
+        rows = ["".join("1" if v else "0" for v in row) for row in qr.encode("http://192.168.1.10:4392/", mask=0)]
+        self.assertEqual(rows, self.ADDRESS)
+
+    def test_the_version_grows_with_the_text_and_has_its_finders(self):
+        for size, version in ((14, 1), (15, 2), (78, 5), (140, 8), (200, 10)):
+            rows = qr.encode("x" * size)
+            self.assertEqual(len(rows), 17 + 4 * version, size)
+            for x, y in ((0, 0), (len(rows) - 7, 0), (0, len(rows) - 7)):  # the three finders' corners are dark
+                self.assertTrue(rows[y][x] and rows[y + 6][x + 6] and not rows[y + 1][x + 1])
+        with self.assertRaises(ValueError):
+            qr.encode("x" * 300)
+
+    def test_the_path_draws_the_dark_modules_inside_the_quiet_zone(self):
+        code = qr.svg_path([[True, True, False], [False, False, True], [False, False, False]], quiet=4)
+        self.assertEqual(code, {"size": 11, "path": "M4 4h2v1h-2zM6 5h1v1h-1z"})
+
+
 class Built(unittest.TestCase):
     def test_the_icon_is_an_ico_of_pngs_with_the_usual_sizes(self):
         data = icon.ico(sizes=(16, 32))
@@ -406,6 +436,7 @@ class Pairing(Isolated):
         self.assertTrue(view["on"] and view["running"] and view["app"])
         self.assertRegex(view["code"]["digits"], r"^\d{6}$")
         self.assertEqual(view["addresses"], [f"http://127.0.0.1:{app.lan_port}/"])
+        self.assertEqual(view["qr"][view["addresses"][0]]["size"], 25 + 8)  # a QR code to scan, for each address
         first = view["code"]["digits"]
         self.l.lan({"code": True})
         _, device = app.lan.pair(self.l.lan_view()["code"]["digits"], "Mozilla/5.0 (iPad)", "192.168.1.20")
