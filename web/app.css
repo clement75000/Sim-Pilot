@@ -128,6 +128,17 @@ details summary{cursor:pointer;min-height:32px}
   main>.body>*{min-height:0;overflow-y:auto;align-content:start;padding:4px 8px 48px;margin:-4px -8px 0}
   main>.body>.viewbar{overflow:visible;padding:0;margin:0 0 -16px}
   main>.body .mapcol{position:static}}
+/* Side by side, the first column is a tinted pane, ruled off, out to the edges of the tab. */
+@media(min-width:1001px){.body:not(.flight){column-gap:32px}
+  main>.body:not(.flight)>:first-child{align-self:stretch;margin:-24px 0 -48px -16px;padding:24px 20px 48px 16px;background:var(--page);border-right:1px solid var(--line)}}
+@media(min-width:1001px) and (min-height:640px){main>.body:not(.flight)>:first-child{margin-bottom:0}}
+/* Flight, list and map: the view switch heads the list's pane, and the map takes the full height beside them. */
+@media(min-width:1001px){main>.body.flight[data-view=both]{gap:0 32px;grid-template-rows:auto minmax(0,1fr)}
+  main>.body.flight[data-view=both]>:not(.mapcol){grid-column:1;margin:0 0 0 -16px;padding:0 20px 48px 16px;background:var(--page);border-right:1px solid var(--line);align-self:stretch}
+  main>.body.flight[data-view=both]>.viewbar{margin-top:-24px;padding-block:24px 16px}
+  main>.body.flight[data-view=both]>.mapcol{grid-column:2;grid-row:1/-1}
+  main>.body.flight[data-view=both]>.stack{margin-bottom:-48px}}
+@media(min-width:1001px) and (min-height:640px){main>.body.flight[data-view=both]>.stack{margin-bottom:0}}
 @media(max-width:560px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.shotlist button.pick{grid-template-columns:76px minmax(0,1fr)}.shotlist .x{grid-column:2;font-weight:400}.tabs button{padding-inline:10px}.wps li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 /* work and files */
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
@@ -150,10 +161,7 @@ button.stop:disabled{opacity:.65}
 .nextword{color:var(--mag);font-weight:700}
 /* Make it: the steps keep one place (a pane of their own when wide, first when narrow); what Claude does and says is beside them.
    Only the next or running step explains itself; the others are one line, their words kept for screen readers. */
-@media(min-width:1001px){.body.work{grid-template-columns:minmax(340px,420px) minmax(0,1fr);column-gap:32px}.work .jump{display:none}
-  /* The steps' pane is tinted and ruled off, out to the edges of the tab. */
-  main>.body.work>.rail{align-self:stretch;margin:-24px 0 -48px -16px;padding:24px 20px 48px 16px;background:var(--page);border-right:1px solid var(--line)}}
-@media(min-width:1001px) and (min-height:640px){main>.body.work>.rail{margin-bottom:0}}
+@media(min-width:1001px){.body.work{grid-template-columns:minmax(340px,420px) minmax(0,1fr)}.work .jump{display:none}}
 .steps li:not([data-next=true]):not([data-running=true]){padding-block:8px}
 .steps li:not([data-next=true]):not([data-running=true]) .leg{gap:0}
 .steps li[data-running=true]{padding-block:16px 20px}.steps li[data-running=true] .leg{grid-column:2/-1;gap:6px}.steps li[data-running=true] h3{font-size:20px;line-height:1.25}
@@ -376,6 +384,7 @@ button.danger{border-color:var(--bad);color:var(--bad)}button.danger:disabled{bo
 .pubhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--page)}
 .pubhead>.icon{width:24px;height:24px;color:var(--mag)}.pubhead h3{font-size:18px}.pubhead p{line-height:1.2}
 .pubgrid{display:grid;grid-template-columns:minmax(260px,5fr) minmax(0,7fr);gap:24px;padding:20px}.pubgrid.nomedia{grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.pubgrid:not(.nomedia)>.pubmedia{margin:-20px 0 -20px -20px;padding:20px;background:var(--page);border-right:1px solid var(--line)}}
 @media(max-width:899px){.pubgrid{grid-template-columns:minmax(0,1fr);padding:16px}}
 .pubvideo{margin:0}.pubvideo video{display:block;width:100%;max-height:420px;background:#000;border-radius:6px}
 .pubpics{display:grid;gap:8px}.pubpics figure{margin:0;display:grid;gap:6px}
