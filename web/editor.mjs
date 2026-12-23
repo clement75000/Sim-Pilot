@@ -68,12 +68,24 @@ export class Editor {
     this.planeTimer = setTimeout(() => this.watchPlane(), p ? 1000 : 3000);
   }
 
-  /** The time on the plan nearest to where the aircraft is: going on from the last one, since a route may cross itself. */
+  /**
+   * The aircraft's time on the plan. The shots start on the pilot's cues, so it is placed from the latest one:
+   * after the place that cue has on the plan and before the next cue it has yet to send, at the nearest point
+   * of that stretch, and never back. Without a cue the plan knows, the nearest point of the whole plan.
+   */
   onPlan(p, after) {
     const s = this.result?.samples;
     if (!s?.length) return null;
     const k = Math.cos((p.lat * Math.PI) / 180), far = (q) => (q.lat - p.lat) ** 2 + ((q.lon - p.lon) * k) ** 2;
     const near = (list) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const span = cueSpan(this.result, p.cue);
+    if (span) {
+      const from = after != null && after >= span.t0 && after <= span.t1 ? after : span.t0;
+      // A flight runs about as fast as its plan: not much further than the time since the cue.
+      const to = Math.min(span.t1, p.cue.ago == null ? Infinity : span.t0 + p.cue.ago * 1.5 + 30);
+      const pool = s.filter((q) => q.t >= from && q.t <= to);
+      return pool.length ? near(pool).t : from;
+    }
     const ahead = after == null ? [] : s.filter((q) => q.t >= after - 20 && q.t <= after + 300);
     // With nothing to go on, the earliest place about as near in a leg of the kind the pilot flies now:
     // a flight back to where it left starts at the start, and its approach is the landing, not the climb-out.
@@ -245,6 +257,18 @@ export const freeName = (names, base) => {
   while (names.includes(n === 1 ? base : `${base}-${n}`)) n++;
   return n === 1 ? base : `${base}-${n}`;
 };
+
+/**
+ * Where the pilot's latest cue ({cue, n}: the n-th of that name) lies on the plan: from its time there to
+ * the next cue the plan sends. Null when the plan never sends it (a go-around, say).
+ */
+export function cueSpan(result, cue) {
+  if (!cue?.cue) return null;
+  const all = [...(result?.cues ?? [])].sort((a, b) => a.t - b.t), same = all.filter((c) => c.cue === cue.cue);
+  if (!same.length) return null;
+  const t0 = same[Math.min(cue.n ?? 0, same.length - 1)].t;
+  return { t0, t1: all.find((c) => c.t > t0)?.t ?? Math.max(result.seconds ?? t0, t0) };
+}
 
 /** The director films in list order: puts shot i where its moment comes. Returns its new index. */
 export function reorder(sc, i, cues) {

@@ -513,6 +513,26 @@ class Served(unittest.TestCase):
         self.app.claude.flown = lambda: None
         self.assertEqual(self.ask("GET", f"/api/live/{run}")[1], {"flying": False, "film": None})
 
+    def test_the_aircraft_comes_with_the_latest_cue_of_this_flight(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        pilot = os.path.join(self.repo, "out", "media", run, "pilot")
+        os.makedirs(pilot)
+        path = os.path.join(pilot, "pilot.jsonl")
+        at = lambda t: {"t": t, "phase": "route", "lat": 47.3, "lon": 11.2}
+        with open(path, "w") as f:  # an earlier flight in the same log
+            for line in ({"t": 1, "cue": "wp-A"}, {"t": 2, "cue": "plan-end"}, {"t": 10, "cue": "wp-A"}, at(12), {"t": 13, "cue": "wp-B"}):
+                f.write(json.dumps(line) + "\n")
+            f.write(json.dumps(at(20)) + "\n")
+        self.app.claude.flown = lambda: pilot  # the heartbeat file is shared with a real pilot: never touch it here
+        live = lambda: self.ask("GET", f"/api/live/{run}")[1]["cue"]
+        self.assertEqual(live(), {"cue": "wp-B", "n": 0, "ago": 7})
+        with open(path, "a") as f:  # read on from where it stopped, a line being written left for later
+            f.write(json.dumps({"t": 25, "cue": "wp-A"}) + "\n" + json.dumps(at(30)) + "\n" + '{"t": 31, "cue": "wp-')
+        self.assertEqual(live(), {"cue": "wp-A", "n": 1, "ago": 5})
+        with open(path, "w") as f:  # a log started again
+            f.write(json.dumps({"t": 5, "cue": "roll"}) + "\n" + json.dumps(at(6)) + "\n")
+        self.assertEqual(live(), {"cue": "roll", "n": 0, "ago": 1})
+
     def test_the_shot_list_follows_the_latest_recording(self):
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
         root = os.path.join(self.repo, "out", "media", run)
