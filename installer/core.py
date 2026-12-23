@@ -7,7 +7,10 @@ Layout of an installation (%LOCALAPPDATA%\\Programs\\Sim Pilot):
     launch.py            starts the launcher of the current version
     install.json         which version is current, which was before, the channel and the shortcuts
 
-The app's own data (settings, paired devices, caches) stays where the app keeps it, in store.data_folder().
+The app's own data (settings, paired devices, caches) stays where the app keeps it, in data_folder().
+
+The launcher imports nothing of the app but simpilot.skill and its version: the rest finds the skill as it is
+imported, and the launcher must work before the skill is installed, to install it.
 """
 import hashlib
 import json
@@ -26,7 +29,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.path.dirname(HERE)  # the app this launcher belongs to
 sys.path.insert(0, TREE)
-from simpilot import __version__ as VERSION, skill, store  # noqa: E402
+from simpilot import __version__ as VERSION, skill  # noqa: E402  (nothing else: see above)
 
 NAME = "Sim Pilot"
 REPO = "clement75000/Sim-Pilot"
@@ -47,6 +50,77 @@ class Problem(RuntimeError):
     """Something the user is told, in words."""
 
 
+# ---------- the app's own files, as simpilot.store and simpilot.lan keep them ----------
+
+def data_folder():
+    """Where the app keeps its data: the same place as simpilot.store.data_folder."""
+    return os.environ.get("SIM_PILOT_DATA") or os.path.join(
+        os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share"), "sim-pilot")
+
+
+def write_file(path, data):
+    """Whole or not at all, as the app writes its files: a reader never sees half a file."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        for left in range(10, -1, -1):  # Windows refuses while someone else reads it
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if not left:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def lan_file():
+    return os.path.join(data_folder(), "lan.json")
+
+
+def read_lan():
+    try:
+        with open(lan_file(), encoding="utf-8") as f:
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def saved_lan_view():
+    """Other devices as the app will find them at its next start: on or off, and the paired devices."""
+    got = read_lan()
+    devices = [{k: d.get(k) for k in ("id", "name", "ip", "at", "seen")} for d in got.get("devices", []) if isinstance(d, dict)]
+    return {"on": bool(got.get("on")), "running": False, "port": None, "error": None, "addresses": [], "code": None, "devices": devices}
+
+
+def change_lan(on=None, remove=None):
+    """Only while the app is stopped: running, it keeps this in memory and writes it itself. Other keys stay."""
+    got = read_lan()
+    if on is not None:
+        got["on"] = bool(on)
+    if remove:
+        got["devices"] = [] if remove == "all" else [d for d in got.get("devices", []) if not (isinstance(d, dict) and d.get("id") == remove)]
+    write_file(lan_file(), json.dumps(got, indent=1).encode("utf-8"))
+
+
+def claude_program():
+    """How to run Claude Code, as simpilot.claude.program finds it: npm's batch file is skipped for what it runs."""
+    found = skill.find_claude()
+    if not found:
+        raise Problem("Claude Code was not found on this computer. Install it first.")
+    if found.lower().endswith((".cmd", ".bat", ".ps1")):
+        package = os.path.join(os.path.dirname(found), "node_modules", "@anthropic-ai", "claude-code")
+        for path, start in ((os.path.join(package, "bin", "claude.exe"), []), (os.path.join(package, "cli.js"), [shutil.which("node") or "node"])):
+            if os.path.isfile(path):
+                return [*start, path]
+    return [found]
+
+
 # ---------- places ----------
 
 def install_root():
@@ -59,7 +133,7 @@ def install_root():
 
 def data_dir():
     """The launcher's own files, beside the app's data."""
-    return os.path.join(store.data_folder(), "launcher")
+    return os.path.join(data_folder(), "launcher")
 
 
 def same_path(a, b):
@@ -89,7 +163,7 @@ def read_state(root):
 
 def write_state(root, state):
     os.makedirs(root, exist_ok=True)
-    store.write_file(os.path.join(root, "install.json"), json.dumps(state, indent=2).encode("utf-8"))
+    write_file(os.path.join(root, "install.json"), json.dumps(state, indent=2).encode("utf-8"))
 
 
 def installed(root):
@@ -477,7 +551,7 @@ def flight_simulator():
 
 def remembered_repo():
     try:
-        with open(os.path.join(store.data_folder(), "settings.json"), encoding="utf-8") as f:
+        with open(os.path.join(data_folder(), "settings.json"), encoding="utf-8") as f:
             repo = json.load(f).get("repo")
         return repo if isinstance(repo, str) else None
     except (OSError, ValueError, AttributeError):
@@ -486,7 +560,7 @@ def remembered_repo():
 
 def remember_repo(repo):
     """The app's own memory of the repository, as app.py keeps it."""
-    path = os.path.join(store.data_folder(), "settings.json")
+    path = os.path.join(data_folder(), "settings.json")
     try:
         with open(path, encoding="utf-8") as f:
             settings = json.load(f)
@@ -495,7 +569,7 @@ def remember_repo(repo):
         settings = {}
     settings["repo"] = os.path.abspath(repo)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    store.write_file(path, json.dumps(settings).encode("utf-8"))
+    write_file(path, json.dumps(settings).encode("utf-8"))
 
 
 def default_repo():

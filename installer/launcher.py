@@ -102,7 +102,7 @@ class Launcher:
             "can_install": bool(self.bundle_python), "prefs": self.prefs(), "checks": self.checks(), "ready": core.ready(self.checks()),
             "app": {"running": bool(app and app.poll() is None), "url": self.app_url, "lines": list(self.app_lines)[-40:], "error": self.app_error},
             "job": job, "offer": self.offer, "offer_error": self.offer_error, "fixing": sorted(k for k, p in self.fixing.items() if p.poll() is None),
-            "data": core.store.data_folder(), "page": core.PAGE, "lan": self.lan_view() if self.mode == "installed" else None,
+            "data": core.data_folder(), "page": core.PAGE, "lan": self.lan_view() if self.mode == "installed" else None,
         }
 
     # ---------- jobs: one at a time, shown with their steps ----------
@@ -225,11 +225,6 @@ class Launcher:
         except OSError as e:
             raise core.Problem(f"Sim Pilot is not answering: {e}") from None
 
-    def saved_lan(self):
-        """The app's file of paired devices. Only while the app is stopped: running, it keeps them itself."""
-        from simpilot import lan
-        return lan.Lan(core.store.data_folder(), find=lambda: [])
-
     def lan_view(self):
         if self.running():
             if not self.app_url:
@@ -238,7 +233,7 @@ class Launcher:
                 return {**self.ask_app("GET"), "app": True}
             except core.Problem as e:
                 return {"on": None, "error": str(e), "devices": []}
-        return {**self.saved_lan().view(None, False), "app": False}
+        return {**core.saved_lan_view(), "app": False}
 
     def lan(self, body):
         """Turns other devices on or off, shows a new pairing code, or removes a paired device."""
@@ -252,12 +247,7 @@ class Launcher:
             return
         if body.get("code"):
             raise core.Problem("Start Sim Pilot to show a pairing code: the code works while it runs.")
-        saved = self.saved_lan()
-        if "on" in body:
-            saved.state["on"] = bool(body["on"])
-            saved.save()
-        if body.get("remove"):
-            saved.remove(str(body["remove"]))
+        core.change_lan(on=bool(body["on"]) if "on" in body else None, remove=str(body["remove"]) if body.get("remove") else None)
 
     # ---------- installing (from the release zip) ----------
 
@@ -366,7 +356,7 @@ class Launcher:
                     except OSError:
                         pass
                 winapi.unregister()
-            folders = [self.root] + ([core.store.data_folder()] if data else [])
+            folders = [self.root] + ([core.data_folder()] if data else [])
             say("Sim Pilot's files are deleted once this window closes." + ("" if data else " Your settings and paired devices stay."))
             say(f"Your flights stay in {core.remembered_repo() or 'their folder'}.")
             self.after = folders  # deleted by cmd once nothing runs from them
@@ -484,11 +474,7 @@ def register(root):
 
 def install_skill(say):
     """The media plugin for this user, from the Claude-Skills marketplace: Claude Code installs it, the launcher copies nothing."""
-    from simpilot import claude
-    try:
-        program = claude.program()
-    except core.store.Refused as e:
-        raise core.Problem(str(e)) from None
+    program = core.claude_program()
     runs = [("Adding the claude-skills marketplace", ["plugin", "marketplace", "add", "clement75000/Claude-Skills", "--scope", "user"], False),
             ("Installing the media plugin", ["plugin", "install", "media@claude-skills", "--scope", "user"], True)]
     for words, args, must in runs:
@@ -552,7 +538,7 @@ def quit_running(root):
 
 
 def remember_instance(launcher):
-    core.store.write_file(instance_file(), json.dumps({"port": launcher.port, "token": launcher.token, "pid": os.getpid()}).encode("utf-8"))
+    core.write_file(instance_file(), json.dumps({"port": launcher.port, "token": launcher.token, "pid": os.getpid()}).encode("utf-8"))
 
 
 def forget_instance(launcher):
@@ -676,7 +662,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("POST", "uninstall"):
                 l.uninstall(bool(body.get("data")))
             case ("POST", "folder"):
-                where = {"data": core.store.data_folder(), "install": l.root, "repo": core.remembered_repo()}.get(body.get("which"))
+                where = {"data": core.data_folder(), "install": l.root, "repo": core.remembered_repo()}.get(body.get("which"))
                 if where and os.path.isdir(where):
                     os.startfile(where) if os.name == "nt" else webbrowser.open(where)
             case ("POST", "show"):
