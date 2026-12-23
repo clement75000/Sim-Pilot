@@ -67,6 +67,10 @@ elif "back up the user's flight" in text:
 elif "I allowed" in text:
     end("The samples are ready.", {"question": "Which music do you pick?", "options": ["Piano", "Strings"], "files": ["music/a.wav"], "pick": "one", "done": False, "cards": [
             {"title": "Piano", "text": "Quiet, then wide at the turn", "file": "music/a.wav"}, {"title": "Strings", "text": "Tense all the way", "file": "music/b.wav"}]})
+elif "I pick" in text:
+    end("The score is mixed into the video.", {"question": "", "options": [], "files": [], "done": True})
+elif "close the run" in text:
+    end("Remembered, restored, and no new takes.", {"question": "", "options": [], "files": [], "done": True, "steps": ["finish", "fly", "ask"]})
 elif "music skill" in text:
     end("I need one more tool.", {"question": "", "options": [], "files": [], "done": False},
         permission_denials=[{"tool_name": "Bash", "tool_input": {"command": "curl https://example.com/a.wav"}}])
