@@ -289,6 +289,14 @@ class Served(unittest.TestCase):
         status, raw, head = self.ask("GET", f"/files/{run}/music/a.wav", Range="bytes=10-19")
         self.assertEqual((status, raw, head["Content-Range"]), (206, bytes(range(10, 20)), "bytes 10-19/100"))
         self.assertEqual(self.ask("GET", f"/files/{run}/scenario.json")[0], 404)
+        self.assertNotIn("music", w["done"])
+        time.sleep(0.7)
+        self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": 'I pick "Piano".'})
+        self.assertIn("music", self.wait(run)["done"])  # the answer that ends it finishes the step its button started
+        time.sleep(0.7)
+        self.ask("POST", f"/api/work/{run}", {"step": "ask", "say": "close the run and make the take pack"})
+        w = self.wait(run)
+        self.assertEqual(([s for s in w["done"] if s != "ask"], w["turns"][-1]["finished"]), (["finish", "invent", "music"], ["finish"]))
         with open(self.env["FAKE_LOG"], encoding="utf-8") as f:
             calls = [json.loads(x) for x in f]
         self.assertTrue(calls[0]["text"].startswith("/media:sim-pilot "))

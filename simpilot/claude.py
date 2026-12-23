@@ -46,11 +46,12 @@ The user is not in a chat: they use the Sim Pilot app, which sent this. It shows
 - Write for someone who sees no commands and no code: plain, short sentences.
 - End your last message with this block and nothing after it. Leave `question` empty when you need nothing. At most 5 options, each of a
   few words; `files` are paths inside the run's folder that belong to the answer or the question; `done` says if the whole request is done.
+  `steps` names the app's steps this request finished, if any: invent, film, review, cut, music, finish.
 - Show things as cards rather than describing them: one card per shot reviewed, per music sample, per thumbnail, per video. `file` is the
   picture, sound or video of the card (a contact sheet for a shot), `mark` is "good", "bad" or "". `pick` is "one" when the user should
   choose a card, "many" when they may choose several (after a review: which shots to film again, the bad ones marked), otherwise "".
 ```sim-pilot
-{{"question": "", "options": [], "cards": [{{"title": "", "text": "", "file": "", "mark": ""}}], "pick": "", "files": [], "done": true}}
+{{"question": "", "options": [], "cards": [{{"title": "", "text": "", "file": "", "mark": ""}}], "pick": "", "files": [], "done": true, "steps": []}}
 ```"""
 MODELS = ["", "fable", "opus", "sonnet", "haiku"]  # "" is what Claude Code uses by itself
 TOKENS = {"in": "inputTokens", "out": "outputTokens", "read": "cacheReadInputTokens", "write": "cacheCreationInputTokens"}
@@ -72,7 +73,19 @@ def split_answer(text):
              if isinstance(c, dict) and (c.get("title") or c.get("file"))][:60] if isinstance(block.get("cards"), list) else []
     pick = block.get("pick") if block.get("pick") in ("one", "many") and cards else ""
     return say, {"cards": cards, "pick": pick, "question": str(block.get("question") or ""), "options": words("options")[:5], "files": words("files")[:30],
-                 "done": block.get("done") is True}
+                 "done": block.get("done") is True, "finished": [s for s in STEPS if s in words("steps")]}
+
+
+def done_steps(turns):
+    """The steps a run has done. The user's own words and answers (`ask`) carry on the step whose button came before them,
+    so an answer that ends it (a picked sample, then "perfect") finishes that step; a request may also name the steps it finished."""
+    done, step = set(), None
+    for t in turns:
+        step = t["step"] if t["step"] != "ask" else step
+        if t["done"]:
+            done.update({t["step"], step} - {None})
+        done.update(t.get("finished") or [])
+    return sorted(done)
 
 
 def rule_for(denial):
@@ -347,20 +360,20 @@ class Claude:
             log, busy = self.read_log(t), self.busy(t)
             r, row = log["result"], {"step": t["step"], "asked": t["say"], "at": t["at"], "busy": busy, "error": None, "text": "", "refused": [],
                                      "question": "", "options": [], "files": [], "done": False, "stopped": bool(t.get("stopped")),
-                                     "cards": [], "pick": "", "used": spent[n]}
+                                     "cards": [], "pick": "", "finished": [], "used": spent[n]}
             if r:
                 text, block = split_answer(r.get("result") if isinstance(r.get("result"), str) else "")
                 row.update(block, text=text, refused=[x for x in map(rule_for, r.get("permission_denials") or []) if x["rule"]])
                 if r.get("subtype") == "error_max_budget_usd":
-                    row.update(error="It reached the cost limit you set for one request, and stopped there. Raise the limit under Settings, or send the request again to go on.", done=False)
+                    row.update(error="It reached the cost limit you set for one request, and stopped there. Raise the limit under Settings, or send the request again to go on.", done=False, finished=[])
                 elif r.get("is_error") or r.get("subtype") not in (None, "success"):
-                    row.update(error=text or "Claude Code stopped with an error.", text="", done=False)
+                    row.update(error=text or "Claude Code stopped with an error.", text="", done=False, finished=[])
             elif not busy and not t.get("stopped"):
                 row["error"] = last_words(os.path.join(self.folder, t["log"]))
             row["steps"] = log["steps"][-200:] if n == len(work["turns"]) - 1 else []
             turns.append(row)
         other = self.running()
-        return {"turns": turns, "done": sorted({t["step"] for t in turns if t["done"]}), "elsewhere": other if other != run else None,
+        return {"turns": turns, "done": done_steps(turns), "elsewhere": other if other != run else None,
                 "allowed": ALLOWED, "stopping": bool(work["turns"] and work["turns"][-1].get("stopping") and turns[-1]["busy"])}
 
     def program(self):
