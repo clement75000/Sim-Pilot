@@ -1,6 +1,6 @@
 // The four sections under the timeline: story, scene, flight, shots.
 import { html, useState } from './vendor/preact-htm.mjs';
-import { call, freeName, removeShot, renameShot, renameWaypoint, reorder, setBeat } from './editor.mjs';
+import { call, filmStatus, freeName, removeShot, renameShot, renameWaypoint, reorder, setBeat, TAKEN } from './editor.mjs';
 import { Ask } from './ideas.mjs';
 import { MapView } from './map.mjs';
 import { Num, Pick, put, Text, Tick } from './parts.mjs';
@@ -183,7 +183,7 @@ export function Flight({ ed, sel, select, ideas }) {
 const LOOKS = { panel: 'Panel', left: 'Left', right: 'Right', up: 'Up', throttle: 'Throttle' };
 
 // What the plan says of shot n: ready, filmed with a problem, skipped, or filmed only if its moment happens.
-const STATUS = { ok: 'ready', fix: 'to fix', skip: 'skipped', maybe: 'only if it happens' };
+const STATUS = { ok: 'ready', fix: 'to fix', skip: 'would be skipped', maybe: 'only if it happens' };
 const MARK = { ok: '\u2713', fix: '!', skip: '\u00d7', maybe: '?' };
 const LABEL = { ok: 'Ready', fix: 'Has a problem to fix', skip: 'Would be skipped', maybe: 'Filmed only if its moment happens' };
 function shotStatus(r, n) {
@@ -193,29 +193,6 @@ function shotStatus(r, n) {
   const k = y.t0 === null ? (y.why === 'maybe' && !bad.length ? 'maybe' : 'skip') : bad.some((p) => p.code === 'wrong-moment') ? 'skip' : bad.length ? 'fix' : 'ok';
   // Until the ground heights are in, a shot without a problem is not yet known to be ready.
   return k === 'ok' && r.pending ? null : { k, bad, label: LABEL[k] };
-}
-
-// What the latest recording did with each shot. The recorder plays them in the list's order.
-const TAKEN = {
-  filmed: ['filmed', '\u2713', 'Filmed'], short: ['fix', '!', 'Not filmed to its end'], missed: ['skip', '\u00d7', 'Skipped'],
-  next: ['next', '\u25cf', 'Next: waiting for its moment, or filming'], come: ['come', '', 'To come'], none: ['skip', '\u00d7', 'Not filmed in this recording'],
-};
-const ENDED = { skipped: 'Skipped: its moment never came, or the aircraft was not as the camera move needs.', refused: 'Shot Director refused the camera move.',
-  stopped: 'Stopped before its end.', viewPicked: 'Cut short: someone picked a view in the simulator.', replaced: 'Cut short: another camera move replaced it.',
-  notShown: 'Shot Director never showed it.', outOfRing: 'Cut short: the aircraft flew out of the camera\'s reach.', error: 'It failed with an error.' };
-function filmStatus(film, shots) {
-  if (!film) return null;
-  const last = shots.reduce((a, x, n) => (film.shots[x.name] ? n : a), -1);
-  let next = film.now;
-  return shots.map((x, n) => {
-    const got = film.shots[x.name];
-    let k;
-    if (got) k = got.reason === 'finished' ? 'filmed' : got.reason === 'skipped' ? 'missed' : 'short';
-    else if (film.now && n > last) { k = next ? 'next' : 'come'; next = false; }
-    else k = 'none';
-    const [cls, mark, label] = TAKEN[k];
-    return { k, cls, mark, label, got, why: got && got.reason !== 'finished' ? ENDED[got.reason] ?? `It ended: ${got.reason}.` : null };
-  });
 }
 
 export function Shots({ ed, sel, select, ideas }) {
@@ -238,8 +215,9 @@ export function Shots({ ed, sel, select, ideas }) {
   const here = s && status(i), film = ed.film, taken = filmStatus(film, sc.shots), tally = {};
   for (const x of taken ?? []) tally[x.k] = (tally[x.k] ?? 0) + 1;
   return html`<div class="body shots"><div class="stack"><div class="row"><${Head} icon="camera">Shots, in filming order<//><span class="small soft push">${kinds.size} camera moves, ${[...kinds].filter((k) => k.startsWith('epic-')).length} large scale</span></div>
-      ${taken && html`<p class="tally small filming" role="status"><b>${film.now ? `Filming now (${film.name})` : `Last recording (${film.name})`}</b>${Object.keys(TAKEN).filter((k) => tally[k] && k !== 'next').map((k) => html`<span><span class=${`st ${TAKEN[k][0]}`} aria-hidden="true">${TAKEN[k][1]}</span>${tally[k] + (k === 'come' ? tally.next ?? 0 : 0)} ${k === 'come' ? 'to come' : TAKEN[k][2].toLowerCase()}</span>`)}</p>`}
-      ${Object.keys(counts).length > 0 && html`<p class="tally small" role="status">${taken ? html`<b>Plan</b>` : ''}${Object.keys(STATUS).filter((k) => counts[k]).map((k) => html`<span><span class=${`st ${k}`} aria-hidden="true">${MARK[k]}</span>${counts[k]} ${STATUS[k]}</span>`)}</p>`}
+      ${taken && html`<p class="tally small filming" role="status"><b>${film.now ? `Filming now (${film.name}):` : `Last recording (${film.name}):`}</b>${Object.keys(TAKEN).filter((k) => tally[k]).map((k) => html`<span><span class=${`st ${TAKEN[k][0]}`} aria-hidden="true">${TAKEN[k][1]}</span>${tally[k]} ${TAKEN[k][3]}</span>`)}</p>`}
+      ${Object.keys(counts).length > 0 && html`<p class="tally small" role="status"><b>${taken ? 'The plan, before flying:' : 'The plan:'}</b>${Object.keys(STATUS).filter((k) => counts[k]).map((k) => html`<span><span class=${`st ${k}`} aria-hidden="true">${MARK[k]}</span>${counts[k]} ${STATUS[k]}</span>`)}</p>`}
+      ${sc.shots.length > 0 && html`<p class="small soft">One camera films the shots one at a time, in this order, each when its moment comes. A shot whose moment passes while the camera is still busy is skipped, and the next one goes on. Not every shot has to be filmed: the cut keeps the best, and the review can film the missing ones again.</p>`}
       <div class="row"><${Ask} ideas=${ideas} kind="shots" disabled=${!sc.legs.length}>Plan all the shots<//></div>
       ${!sc.shots.length && html`<p class="soft">Plan at least 14 different camera moves, 5 of them large scale. The cut keeps the best.</p>`}
       <ol class="shotlist">${sc.shots.map((x, n) => { const y = r?.shots?.[n], st = status(n), tk = taken?.[n], why = tk?.why ?? (st && st.k !== 'ok' && (st.bad[0]?.message ?? st.label));

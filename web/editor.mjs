@@ -258,6 +258,33 @@ export const freeName = (names, base) => {
   return n === 1 ? base : `${base}-${n}`;
 };
 
+// What the latest recording did with each shot: [class, mark, label, words in a count].
+export const TAKEN = {
+  filmed: ['filmed', '\u2713', 'Filmed', 'filmed'], short: ['fix', '!', 'Filmed, but cut short', 'cut short'],
+  missed: ['skip', '\u00d7', 'Skipped', 'skipped'], next: ['next', '\u25cf', 'Next: waiting for its moment, or filming', 'next'],
+  come: ['come', '', 'Still to film', 'still to film'], none: ['skip', '\u00d7', 'Not reached in this recording', 'not reached'],
+};
+const ENDED = { skipped: 'Skipped: its moment had passed while the camera was busy, never came, or the aircraft was not as the camera move needs.',
+  refused: 'Shot Director refused the camera move.', stopped: 'Stopped before its end.', viewPicked: 'Cut short: someone picked a view in the simulator.',
+  replaced: 'Cut short: another camera move replaced it.', notShown: 'Shot Director never showed it.',
+  outOfRing: 'Cut short: the aircraft flew out of the camera\'s reach.', error: 'It failed with an error.' };
+
+/** Each shot as the latest recording left it. The recorder plays them one at a time, in the list's order. */
+export function filmStatus(film, shots) {
+  if (!film) return null;
+  const last = shots.reduce((a, x, n) => (film.shots[x.name] ? n : a), -1);
+  let next = film.now;
+  return shots.map((x, n) => {
+    const got = film.shots[x.name];
+    let k;
+    if (got) k = got.reason === 'finished' ? 'filmed' : got.reason === 'skipped' ? 'missed' : 'short';
+    else if (film.now && n > last) { k = next ? 'next' : 'come'; next = false; }
+    else k = 'none';
+    const [cls, mark, label] = TAKEN[k];
+    return { k, cls, mark, label, got, why: got && got.reason !== 'finished' ? ENDED[got.reason] ?? `It ended: ${got.reason}.` : null };
+  });
+}
+
 /**
  * Where the pilot's latest cue ({cue, n}: the n-th of that name) lies on the plan: from its time there to
  * the next cue the plan sends. Null when the plan never sends it (a go-around, say).

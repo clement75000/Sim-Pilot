@@ -1,6 +1,6 @@
 // The timeline: terrain, planned path, legs and shots on one time axis.
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
-import { reorder } from './editor.mjs';
+import { filmStatus, reorder, TAKEN } from './editor.mjs';
 import { clock, cueName, ft, legName } from './words.mjs';
 import { useWidth } from './parts.mjs';
 import { Icon, Segments, setPref, useMedia, usePrefs } from './shell.mjs';
@@ -22,11 +22,14 @@ export function Strip(props) {
   const [mode, setMode] = useMode();
   const [zoom, setZoom] = useState(1);
   const ready = mode !== 'hidden' && props.ed.result?.samples?.length > 0;
+  const film = props.ed.film, taken = filmStatus(film, props.ed.scenario.shots) ?? [], tally = {};
+  for (const x of taken) tally[x.k] = (tally[x.k] ?? 0) + 1;
   return html`<section class="stripbox" aria-label="Timeline" data-mode=${mode}>
     <div class="stripbar"><b class="small soft">Timeline</b>
       <${Segments} label="Timeline size" value=${mode} options=${MODES} set=${setMode} />
       ${ready && html`<span class="zoom"><button class="iconbtn" aria-label="Zoom out" title="Zoom out" disabled=${zoom <= 1} onClick=${() => setZoom(Math.max(1, zoom / 1.6))}><${Icon} name="minus" /></button>
-        <button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${zoom > 9} onClick=${() => setZoom(zoom * 1.6)}><${Icon} name="plus" /></button></span>`}</div>
+        <button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${zoom > 9} onClick=${() => setZoom(zoom * 1.6)}><${Icon} name="plus" /></button></span>`}
+      ${ready && taken.length > 0 && html`<span class="tally small" role="status"><b>${film.now ? 'Filming now:' : 'Last recording:'}</b>${Object.keys(TAKEN).filter((k) => tally[k]).map((k) => html`<span><span class=${`st ${TAKEN[k][0]}`} aria-hidden="true">${TAKEN[k][1]}</span>${tally[k]} ${TAKEN[k][3]}</span>`)}</span>`}</div>
     ${mode !== 'hidden' && html`<${Lanes} ...${props} L=${LAYOUT[mode]} zoom=${zoom} />`}</section>`;
 }
 
@@ -133,6 +136,7 @@ function Lanes({ ed, sel, select, L, zoom }) {
   const taken = [];
   const shotSel = sel?.kind === 'shot' ? sel.i : -1;
   const picked = r.shots[shotSel];
+  const filmed = filmStatus(ed.film, sc.shots);
   const { blocks, rows, rowH } = shotRows(r.shots, sc.shots, X, (sec) => (sec / total) * (W - 90), L.tall);
   const extra = rows * rowH + (rows - 1) * GAP - L.tall, textY = L.text && L.text + extra;
 
@@ -172,7 +176,11 @@ function Lanes({ ed, sel, select, L, zoom }) {
         <rect x=${x} y=${L.legs} width=${w} height="28" fill=${sel?.kind === 'leg' && sel.i === l.i ? 'var(--low)' : 'var(--bg)'} stroke="var(--line)" />${w > name.length * 7.6 + 10 ? html`<text x=${x + 6} y=${L.legs + 19}>${name}</text>` : w > name.split(',')[0].length * 8 + 8 ? html`<text x=${x + 6} y=${L.legs + 19}>${name.split(',')[0]}</text>` : ''}</g>`; })}
       ${blocks.map(({ i, t, x, w, row, a, b }) => {
         const shot = sc.shots[i], on = i === shotSel, off = r.shots[i].t0 === null, y = L.shots + row * (rowH + GAP);
-        return html`<g key=${shot.name} class="shot" data-on=${on} tabindex="0" role="button" aria-label=${`Shot ${shot.name}, ${clock(t)}${off ? ', would be skipped' : ''}`} aria-pressed=${on}
+        // Once filmed, a shot shows what the recording did with it, not what the plan expected.
+        const tk = filmed?.[i], done = tk?.k === 'filmed', lost = tk && ['missed', 'short', 'none'].includes(tk.k), next = tk?.k === 'next';
+        const fill = on ? 'var(--mag)' : done ? 'var(--goodsoft)' : lost || (!tk && off) ? 'none' : shot.head ? 'var(--mid)' : 'var(--high)';
+        const edge = lost || (!tk && off) ? 'var(--bad)' : next ? 'var(--mag)' : done ? 'var(--good)' : 'var(--ink)';
+        return html`<g key=${shot.name} class="shot" data-on=${on} tabindex="0" role="button" aria-label=${`Shot ${shot.name}, ${clock(t)}, ${tk ? tk.label.toLowerCase() : off ? 'would be skipped' : 'planned'}`} aria-pressed=${on}
           onPointerDown=${(e) => down(e, { sel: { kind: 'shot', i }, drop: shot.cue && ((dx) => setDelay(i, (shot.delaySec || 0) + (dx / (W - 90)) * total)), end: () => settle(shot.name) })}
           onKeyDown=${(e) => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select({ kind: 'shot', i }); }
@@ -180,7 +188,7 @@ function Lanes({ ed, sel, select, L, zoom }) {
             if (d && shot.cue) { e.preventDefault(); select({ kind: 'shot', i }); setDelay(i, (shot.delaySec || 0) + d); }
           }}><title>${shot.name}</title>
           <rect x=${a} y=${y - (row ? GAP / 2 : 4)} width=${b - a} height=${rowH + (row ? GAP / 2 : 4) + (row < rows - 1 ? GAP / 2 : 6)} fill="transparent" />
-          <rect x=${x} y=${y} width=${w} height=${rowH} fill=${on ? 'var(--mag)' : off ? 'none' : shot.head ? 'var(--mid)' : 'var(--high)'} stroke=${off ? 'var(--bad)' : 'var(--ink)'} stroke-dasharray=${off ? '3 3' : null} /></g>`;
+          <rect x=${x} y=${y} width=${w} height=${rowH} fill=${fill} stroke=${edge} stroke-width=${next ? 3 : done ? 2 : 1} stroke-dasharray=${lost || (!tk && off) ? '3 3' : null} /></g>`;
       })}
       ${!L.text ? null : picked ? html`<text class="b" x=${Math.max(16, Math.min(X(picked.t0 ?? picked.want ?? 0), W - 330))} y=${textY}>${sc.shots[shotSel]?.name}, ${sc.shots[shotSel]?.cue ? cueName(sc.shots[shotSel].cue).replace(/^./, (c) => c.toLowerCase()) : 'when the camera is free'}${sc.shots[shotSel]?.delaySec ? ` + ${sc.shots[shotSel].delaySec} s` : ''}</text>`
         : Array.from({ length: Math.floor(total / minutes) + 1 }, (_, k) => html`<text class="s" x=${X(k * minutes)} y=${textY} text-anchor=${k ? 'middle' : 'start'}>${k ? `${(k * minutes) / 60} min` : 'Start'}</text>`)}
