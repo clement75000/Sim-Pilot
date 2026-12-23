@@ -39,6 +39,43 @@ PRESETS = {"crane-reveal": (16, "ground"), "takeoff-chase": (14, "ground"), "hea
 MAX_BODY = 4_000_000
 
 
+def read_object(path):
+    """The JSON object in a file, empty when there is none to read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def shot_names(got):
+    shots = got.get("shots")
+    return [s["name"] for s in shots if isinstance(s, dict) and isinstance(s.get("name"), str)] if isinstance(shots, list) else []
+
+
+def recorded(path):
+    """How each shot of one recording ended, from its log. A log used again for a new recording starts again
+    at a shot it already has: only the last one counts."""
+    shots = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return shots
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue  # being written
+        if not isinstance(r, dict) or not isinstance(r.get("name"), str):
+            continue
+        if r["name"] in shots:
+            shots = {}
+        shots[r["name"]] = {k: r.get(k) for k in ("reason", "t0", "t1", "steady")}
+    return shots
+
+
 class App:
     def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None, find=lan.addresses):
         folder = data or store.data_folder()
@@ -265,7 +302,7 @@ class App:
         return done
 
     def live(self, run):
-        """Where this run's aircraft is now, from the last line its pilot wrote, and what its latest recording filmed."""
+        """Where this run's aircraft is now, from the last line its pilot wrote, and what was recorded since filming began."""
         folder, root = self.claude.flown(), self.runs.folder(run)
         try:
             mine = bool(folder) and os.path.commonpath([os.path.abspath(folder), root]) == root
@@ -274,43 +311,50 @@ class App:
         return {**self.aircraft(folder if mine else None), "film": self.filming(root, folder if mine else None)}
 
     def filming(self, root, flown):
-        """The latest recording of a run, from the recorder's log of it: each recording has its own
+        """What was recorded of a run since its filming last began. Each recording has its own log
         (logs/<shot list>.shots.jsonl), opened before the first shot, so the newest is the one going on.
-        A log used again for a new recording starts again at a shot it already has: only the last one counts.
-        It is being filmed now when the pilot that shot list follows is flying."""
+        The session begins at the latest recording of most of the plan; the ones after it film a few shots
+        again and add to it: a new try that fails doesn't take away a shot already recorded.
+        It is being filmed now when the pilot the newest shot list follows is flying."""
         try:
-            logs = [e for e in os.scandir(os.path.join(root, "logs")) if e.name.endswith(".shots.jsonl") and e.is_file()]
+            logs = [(e.stat().st_mtime, e.name[:-len(".shots.jsonl")], e.path) for e in os.scandir(os.path.join(root, "logs"))
+                    if e.name.endswith(".shots.jsonl") and e.is_file()]
         except OSError:
             return None
         if not logs:
             return None
-        newest = max(logs, key=lambda e: e.stat().st_mtime)
-        name, shots = newest.name[:-len(".shots.jsonl")], {}
-        try:
-            with open(newest.path, encoding="utf-8", errors="replace") as f:
-                lines = f.read().splitlines()
-        except OSError:
-            return None
-        for line in lines:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue  # being written
-            if not isinstance(r, dict) or not isinstance(r.get("name"), str):
-                continue
-            if r["name"] in shots:
-                shots = {}
-            shots[r["name"]] = {k: r.get(k) for k in ("reason", "t0", "t1", "steady")}
+        logs.sort(reverse=True)
+        planned = len(shot_names(read_object(os.path.join(root, "scenario.json"))))
+        session = []
+        for _, name, path in logs:
+            got = recorded(path)
+            session.insert(0, (name, got))
+            if 2 * max(len(got), len(shot_names(read_object(os.path.join(root, f"{name}.json"))))) >= planned:
+                break
+        shots = {}
+        for name, got in session:
+            for shot, r in got.items():
+                if r["reason"] == "finished" or shots.get(shot, {}).get("reason") != "finished":
+                    shots[shot] = {**r, "in": name}
+        name, latest = session[-1]
+        plan_of = self.shot_list(root, name)
         now = False
         if flown:
-            try:
-                with open(os.path.join(root, f"{name}.json"), encoding="utf-8") as f:
-                    pilot = json.load(f).get("pilot")
-            except (OSError, ValueError, AttributeError):
-                pilot = None
+            pilot = plan_of.get("pilot")
             follows = os.path.join(self.runs.repo, pilot) if isinstance(pilot, str) else None
             now = follows is None or os.path.normcase(os.path.abspath(follows)) == os.path.normcase(os.path.abspath(flown))
-        return {"name": name, "now": now, "shots": shots}
+        return {"name": name, "now": now, "shots": shots, "recordings": len(session), "list": shot_names(plan_of), "done": list(latest)}
+
+    def shot_list(self, root, name):
+        """The shot list a recording was made from: <name>.json, or one in refly/ that has this name."""
+        got = read_object(os.path.join(root, f"{name}.json"))
+        if got:
+            return got
+        try:
+            files = [e.path for e in os.scandir(os.path.join(root, "refly")) if e.name.endswith(".shots.json")]
+        except OSError:
+            return {}
+        return next((x for x in map(read_object, files) if x.get("name") == name), {})
 
     def aircraft(self, folder):
         try:

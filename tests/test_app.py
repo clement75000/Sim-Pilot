@@ -552,18 +552,47 @@ class Served(unittest.TestCase):
             pass
         os.utime(os.path.join(logs, "film2.shots.jsonl"), (later, later))
         self.app.claude.flown = lambda: pilot  # the heartbeat file is shared with a real pilot: never touch it here
-        self.assertEqual(film(), {"name": "film2", "now": True, "shots": {}})
+        self.assertEqual(film(), {"name": "film2", "now": True, "shots": {}, "recordings": 1, "list": [], "done": []})
         with open(os.path.join(logs, "film2.shots.jsonl"), "w") as f:
             f.write(json.dumps({"name": "a", "reason": "finished", "t0": 3, "t1": 9, "steady": 1.0}) + "\n")
             f.write(json.dumps({"name": "b", "reason": "skipped"}) + "\n")
             f.write(json.dumps({"name": "a", "reason": "finished", "t0": 4, "t1": 8}) + "\n")  # the same log, used again
             f.write('{"name": "b", "rea')  # being written
         os.utime(os.path.join(logs, "film2.shots.jsonl"), (later, later))
-        self.assertEqual(film()["shots"], {"a": {"reason": "finished", "t0": 4, "t1": 8, "steady": None}})
+        self.assertEqual(film()["shots"], {"a": {"reason": "finished", "t0": 4, "t1": 8, "steady": None, "in": "film2"}})
         self.app.claude.flown = lambda: os.path.join(root, "rehearsal")  # a rehearsal films nothing
         self.assertFalse(film()["now"])
         self.app.claude.flown = lambda: None
         self.assertFalse(film()["now"])
+
+    def test_shots_filmed_again_add_to_the_recording(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        root = os.path.join(self.repo, "out", "media", run)
+        for d in ("logs", "refly"):
+            os.makedirs(os.path.join(root, d))
+        named = lambda names: [{"name": n} for n in names]
+        path = os.path.join(root, "scenario.json")
+        with open(path, encoding="utf-8") as f:
+            sc = json.load(f)
+        def put(path, value):
+            with open(os.path.join(root, path), "w") as f:
+                json.dump(value, f)
+        put("scenario.json", {**sc, "shots": named("abcd")})
+        put("film.json", {"name": "film", "shots": named("abcd")})
+        put("film2.json", {"name": "film2", "shots": named("abc")})
+        put("refly/a.shots.json", {"name": "refly-2", "pilot": f"out/media/{run}/pilot7", "shots": named("ad")})
+        at = time.time() - 100
+        for i, (name, got) in enumerate((("film", {"d": "finished"}), ("film2", {"a": "finished", "b": "skipped", "c": "skipped"}),
+                                         ("refly-1", {"b": "finished"}), ("refly-2", {"a": "skipped"}))):
+            log = os.path.join(root, "logs", f"{name}.shots.jsonl")
+            with open(log, "w") as f:
+                f.writelines(json.dumps({"name": n, "reason": r}) + "\n" for n, r in got.items())
+            os.utime(log, (at + i, at + i))
+        self.app.claude.flown = lambda: os.path.join(root, "pilot7")
+        film = self.ask("GET", f"/api/live/{run}")[1]["film"]
+        self.assertEqual({n: (s["reason"], s["in"]) for n, s in film["shots"].items()},  # not d: film2 began again
+                         {"a": ("finished", "film2"), "b": ("finished", "refly-1"), "c": ("skipped", "film2")})
+        self.assertEqual((film["name"], film["now"], film["recordings"], film["list"], film["done"]), ("refly-2", True, 3, ["a", "d"], ["a"]))
 
     def test_heights_are_fetched_once_and_failures_said(self):
         calls = []
