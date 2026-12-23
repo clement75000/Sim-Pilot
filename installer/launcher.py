@@ -7,6 +7,7 @@ Run from the release zip, it installs Sim Pilot. Run from the installation, it s
 """
 import argparse
 import collections
+import functools
 import http.server
 import json
 import os
@@ -26,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import core  # noqa: E402
+import qr  # noqa: E402
 import winapi  # noqa: E402
 
 WEB = os.path.join(HERE, "web")
@@ -231,7 +233,9 @@ class Launcher:
             if not self.app_url:
                 return {"on": None, "starting": True, "devices": []}
             try:
-                return {**self.ask_app("GET"), "app": True}
+                view = self.ask_app("GET")
+                view["qr"] = {a: qr_code(a) for a in view.get("addresses") or []}
+                return {**view, "app": True}
             except core.Problem as e:
                 return {"on": None, "error": str(e), "devices": []}
         return {**core.saved_lan_view(), "app": False}
@@ -448,6 +452,12 @@ class Launcher:
             subprocess.Popen(after, cwd=self.root, creationflags=DETACHED if os.name == "nt" else 0, close_fds=True)
         elif after:
             delete_later(after)
+
+
+@functools.lru_cache(maxsize=16)
+def qr_code(address):
+    """The address as a QR code to scan with the device's camera: an SVG path the page draws."""
+    return qr.svg_path(qr.encode(address))
 
 
 # ---------- helpers that need Windows ----------

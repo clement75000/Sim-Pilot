@@ -145,8 +145,16 @@ function useNow(every) {
 }
 
 /** Other devices: the same switch, address, pairing code and device list as the app's Settings, Other devices. */
+/** A QR code as the launcher sends it: unit squares in one path, the quiet zone included. */
+function Qr({ code, label }) {
+  return html`<svg class="qr" viewBox=${`0 0 ${code.size} ${code.size}`} role="img" aria-label=${label} shape-rendering="crispEdges">
+    <rect width=${code.size} height=${code.size} fill="#fff" /><path d=${code.path} fill="#000" /></svg>`;
+}
+
 function Devices({ view, act }) {
   const lan = view.lan || { devices: [] }, now = useNow(1000);
+  const [picked, setPicked] = useState(null);
+  const address = lan.addresses && (lan.addresses.includes(picked) ? picked : lan.addresses[0]);
   const code = lan.code && lan.code.until * 1000 > now ? lan.code : null;
   const left = code ? Math.max(0, Math.round((code.until * 1000 - now) / 1000)) : 0;
   const ask = (body, sure) => (!sure || confirm(sure)) && act('lan', body);
@@ -157,7 +165,13 @@ function Devices({ view, act }) {
     ${lan.error && html`<p class="small bad">${lan.error}</p>`}
     ${lan.on && !lan.app && html`<p class="small soft">Start Sim Pilot to pair a device: the address and the code work while it runs.</p>`}
     ${lan.on && lan.app && lan.running && html`
-      <div><p class="small soft">On the device, open</p>${lan.addresses.length ? lan.addresses.map((a) => html`<p class="url big">${a}</p>`) : html`<p class="small bad">No network found.</p>`}</div>
+      ${lan.addresses.length ? html`<div class="scan">
+          ${lan.qr && lan.qr[address] && html`<${Qr} code=${lan.qr[address]} label=${`QR code of ${address}`} />`}
+          <p class="small soft">On the device, scan this code with the camera, or open the address${lan.addresses.length > 1 ? ' of the network it is on' : ''}.</p>
+        </div>
+        ${lan.addresses.length === 1
+          ? html`<p class="url big">${address}</p>`
+          : html`<div class="addrs" role="radiogroup" aria-label="Address">${lan.addresses.map((a) => html`<button role="radio" aria-checked=${a === address} onClick=${() => setPicked(a)}>${a}</button>`)}</div>`}` : html`<p class="small bad">No network found.</p>`}
       ${code
         ? html`<div class="pair"><p class="small soft">and type the code</p><p class="digits" aria-label=${`Pairing code ${code.digits.split('').join(' ')}`}>${code.digits.slice(0, 3)} ${code.digits.slice(3)}</p>
             <p class="small soft">For one device, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more, 5 tries.</p></div>
