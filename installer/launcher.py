@@ -98,7 +98,8 @@ class Launcher:
             job = dict(self.job, lines=list(self.job["lines"])) if self.job else None
         return {
             "mode": self.mode, "version": core.VERSION, "root": self.root, "closing": self.closing,
-            "installed": {"current": state.get("current"), "previous": state.get("previous"), "channel": state.get("channel", "stable")} if core.installed(self.root) else None,
+            "installed": {"current": state.get("current"), "previous": state.get("previous"), "channel": state.get("channel", "stable"),
+                          "about": {k: state.get("versions", {}).get(state.get(k)) or {} for k in ("current", "previous")}} if core.installed(self.root) else None,
             "can_install": bool(self.bundle_python), "prefs": self.prefs(), "checks": self.checks(), "ready": core.ready(self.checks()),
             "app": {"running": bool(app and app.poll() is None), "url": self.app_url, "lines": list(self.app_lines)[-40:], "error": self.app_error},
             "job": job, "offer": self.offer, "offer_error": self.offer_error, "fixing": sorted(k for k, p in self.fixing.items() if p.poll() is None),
@@ -311,7 +312,7 @@ class Launcher:
                     say("Stopping Sim Pilot")
                     self.stop_app()
                 say(f"Installing {offer['version']}")
-                core.add_version(self.root, offer["version"], archive=archive, channel=channel)
+                core.add_version(self.root, offer["version"], archive=archive, channel=channel, **core.about(offer))
             finally:
                 core.remove_tree(folder)
             if os.name == "nt":

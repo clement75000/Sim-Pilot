@@ -192,11 +192,16 @@ class Updates(Isolated):
 
     def test_development_is_the_newest_commit_on_master(self):
         sha = "abcdef0123456789" * 2 + "abcdef01"
-        g = self.github({core.API + "/commits/master": json.dumps({"sha": sha, "commit": {"message": "feat(x): new\n\nmore"}}).encode(),
+        message = "Merge pull request #27 from clement75000/feat/x\n\nfeat(x): new"
+        g = self.github({core.API + "/commits/master": json.dumps({"sha": sha, "commit": {"message": message, "committer": {"date": "2026-12-23T14:00:07Z"}}}).encode(),
                          core.API + f"/zipball/{sha}": read(app_zip(os.path.join(self.tmp.name, "d.zip"), top="o-r-abc"))})
         offer = g.latest("development")
         self.assertEqual((offer["version"], offer["notes"]), ("dev-abcdef0", "feat(x): new"))
-        self.assertEqual(core.update(self.home, offer, g)["channel"], "development")
+        state = core.update(self.home, offer, g)
+        self.assertEqual(state["channel"], "development")
+        self.assertEqual(state["versions"]["dev-abcdef0"]["title"], "feat(x): new")  # the window says what it is
+        self.assertEqual((state["versions"]["dev-abcdef0"]["sha"], state["versions"]["dev-abcdef0"]["date"]), (sha, "2026-12-23T14:00:07Z"))
+        self.assertEqual(core.commit_title("fix(app): one line"), "fix(app): one line")
 
     def test_a_private_repository_is_read_through_gh_or_explained(self):
         asked = []

@@ -9,7 +9,17 @@ async function call(name, body) {
 }
 
 const CHANNEL = { stable: 'Stable', development: 'Development' };
-const CHANNEL_WORDS = { stable: 'Releases, tested.', development: 'The newest work on master: it may break.' };
+const CHANNEL_WORDS = { stable: 'Releases, tested.', development: 'Every change merged into master, before it is released. It may break.' };
+const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "0.1.0", or a development build by its commit on master: "master 62a4d9d". */
+const named = (v) => { const m = /^dev-([0-9a-f]{7})$/.exec(v || ''); return m ? `master ${m[1]}` : v; };
+
+/** What a development build is: the change that made it, and when. Nothing for a release. */
+function Commit({ about }) {
+  if (!about || !(about.title || about.date)) return null;
+  return html`<p class="small soft">${about.title}${about.title && about.date ? ' · ' : ''}${about.date ? DAY.format(new Date(about.date)) : ''}</p>`;
+}
 
 function useLauncher() {
   const [view, setView] = useState(null);
@@ -92,20 +102,24 @@ function Updates({ view, act }) {
   const inst = view.installed, [channel, setChannel] = useState(inst.channel);
   const offer = view.offer && view.offer.channel === channel ? view.offer : null;
   const fresh = offer && offer.version !== inst.current;
+  // A build installed before the launcher kept its title: the offer says what it is, when it is the same.
+  const now = inst.about.current.title ? inst.about.current : offer && offer.version === inst.current ? offer : inst.about.current;
   const pick = (c) => { setChannel(c); act('check-update', { channel: c }); };
   return html`<section class="panel card">
     <h2>Updates</h2>
     <div class="seg" role="group" aria-label="Channel">${Object.entries(CHANNEL).map(([k, v]) => html`<button aria-pressed=${channel === k} onClick=${() => pick(k)}>${v}</button>`)}</div>
     <p class="small soft">${CHANNEL_WORDS[channel]}</p>
-    <p>Installed: <b>${inst.current}</b></p>
+    <div><p>Installed: <b>${named(inst.current)}</b></p><${Commit} about=${now} /></div>
     ${view.offer_error && html`<p class="small bad">${view.offer_error}</p>`}
     ${offer && (fresh
-      ? html`<p><b>${offer.version}</b> is available${offer.notes ? ':' : '.'}</p>${offer.notes && html`<p class="notes">${offer.notes}</p>`}`
+      ? (offer.channel === 'development'
+        ? html`<div><p><b>${named(offer.version)}</b> is newer:</p><${Commit} about=${offer} /></div>`
+        : html`<p><b>${offer.version}</b> is available${offer.notes ? ':' : '.'}</p>${offer.notes && html`<p class="notes">${offer.notes}</p>`}`)
       : html`<p class="small soft">This is the latest ${CHANNEL[channel].toLowerCase()} version.</p>`)}
     <div class="row">
-      ${fresh && html`<button class="go" onClick=${() => act('update', { channel })}>Update to ${offer.version}</button>`}
+      ${fresh && html`<button class="go" onClick=${() => act('update', { channel })}>Update to ${named(offer.version)}</button>`}
       <button onClick=${() => act('check-update', { channel })}>Check now</button>
-      ${inst.previous && html`<button class="quiet" onClick=${() => act('back')}>Go back to ${inst.previous}</button>`}
+      ${inst.previous && html`<button class="quiet" onClick=${() => act('back')}>Go back to ${named(inst.previous)}</button>`}
     </div>
   </section>`;
 }
@@ -175,7 +189,7 @@ function Installed({ view, act }) {
   const [hideJob, setHideJob] = useState(null);
   const job = view.job && hideJob !== view.job ? view.job : null;
   return html`<div class="lw">
-    <header class="lhead"><h1><img src="app/icon.svg" alt="" width="30" height="30" />Sim Pilot <span class="ver">${view.installed.current} · ${CHANNEL[view.installed.channel] || ''}</span></h1>
+    <header class="lhead"><h1><img src="app/icon.svg" alt="" width="30" height="30" />Sim Pilot <span class="ver">${named(view.installed.current)} · ${CHANNEL[view.installed.channel] || ''}</span></h1>
       <button class="quiet push" onClick=${() => act('quit')} title="Stops Sim Pilot and closes this window">Quit</button></header>
     ${job && html`<${Job} job=${job} onClose=${() => setHideJob(view.job)} />`}
     <div class="lgrid">
@@ -194,7 +208,7 @@ function Setup({ view, act }) {
     <h1>${done ? 'Sim Pilot is installed' : 'Install Sim Pilot'}</h1>
     ${!done && html`<p>Plan a flight for Microsoft Flight Simulator, have Claude fly and film it, then cut and publish it.</p>
       <p class="small soft">Sim Pilot goes to <b>${view.root}</b>, for you only: no administrator rights needed. It brings its own Python. Your flights stay in a folder you choose.</p>
-      ${view.installed && html`<p class="small">Sim Pilot ${view.installed.current} is installed already. Installing ${view.version} replaces it and keeps your settings and flights.
+      ${view.installed && html`<p class="small">Sim Pilot ${named(view.installed.current)} is installed already. Installing ${view.version} replaces it and keeps your settings and flights.
         <button class="quiet" onClick=${() => act('open-installed')}>Open the installed one</button></p>`}
       <label class="f ck"><input type="checkbox" checked=${desktop} onChange=${(e) => setDesktop(e.currentTarget.checked)} />Shortcut on the desktop (one is always added to the Start menu)</label>
       <label class="f ck"><input type="checkbox" checked=${autostart} onChange=${(e) => setAutostart(e.currentTarget.checked)} />Start Sim Pilot when the launcher opens</label>`}
