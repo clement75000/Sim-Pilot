@@ -56,6 +56,17 @@ class Isolated(unittest.TestCase):
         self.tmp.cleanup()
 
 
+class WithoutTheSkill(unittest.TestCase):
+    def test_the_launcher_and_the_build_start_on_a_computer_without_the_skill(self):
+        """They install it: the app's modules that look for the skill as they load must stay out of them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "SIM_PILOT_SKILL": tmp, "CLAUDE_CONFIG_DIR": tmp, "SIM_PILOT_DATA": tmp}
+            code = ("import sys; sys.path.insert(0, 'installer'); import build, launcher; "
+                    "assert 'simpilot.store' not in sys.modules and 'simpilot.plan' not in sys.modules, sorted(sys.modules)")
+            r = subprocess.run([sys.executable, "-B", "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+
 class Versions(unittest.TestCase):
     def test_versions_compare_as_numbers_and_a_development_build_is_older_than_any_release(self):
         self.assertEqual(core.parse_version("v1.10.0"), (1, 10, 0))
