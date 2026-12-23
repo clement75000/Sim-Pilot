@@ -417,10 +417,11 @@ class Pairing(Isolated):
         self.addCleanup(self.l.http.server_close)
 
     def running_app(self):
-        from simpilot import server
+        from simpilot import server, takes
         repo = os.path.join(self.tmp.name, "repo")
         os.makedirs(repo)
-        app = server.App(repo, os.environ["SIM_PILOT_DATA"], fetch=lambda points: [0.0] * len(points), find=lambda: ["127.0.0.1"])
+        app = server.App(repo, os.environ["SIM_PILOT_DATA"], fetch=lambda points: [0.0] * len(points), find=lambda: ["127.0.0.1"],
+                         library=takes.Library(os.environ["SIM_PILOT_DATA"], None, ([], [])))
         app.lan.state["port"] = 0  # any free port for the test
         threading.Thread(target=app.http.serve_forever, daemon=True).start()
         self.addCleanup(app.close)

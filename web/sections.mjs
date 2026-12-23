@@ -4,7 +4,7 @@ import { call, filmStatus, freeName, removeShot, renameShot, renameWaypoint, reo
 import { Ask } from './ideas.mjs';
 import { MapView } from './map.mjs';
 import { Num, Pick, put, Text, Tick } from './parts.mjs';
-import { BEATS, clock, cueName, LEGS, legName, title } from './words.mjs';
+import { BEATS, clock, cueName, LEGS, legName, moveGroups, needs, title } from './words.mjs';
 import { Head, Icon, Segments, setPref, useMedia, usePrefs } from './shell.mjs';
 
 // Story ---------------------------------------------------------------------------------------------
@@ -206,8 +206,7 @@ export function Shots({ ed, sel, select, ideas }) {
     select({ kind: 'shot', i: ed.scenario.shots.length - 1 });
   };
   const cueSet = (v) => { let to = i; edit((x, all) => { if (v) x.cue = v; else { delete x.cue; delete x.delaySec; } to = reorder(all, i, r?.cues); }); select({ kind: 'shot', i: to }); };
-  const groups = {};
-  for (const [k, t] of Object.entries(lib.takes)) (groups[t.source === 'this run' ? 'This run' : k.startsWith('epic-') ? 'Large scale' : t.source === 'Shot Director' ? 'Shot Director' : 'For one aircraft'] ??= []).push([k, `${t.title}, ${t.sec} s`]);
+  const groups = moveGroups(lib.takes);
   const take = lib.takes[s?.take], t = r?.shots?.[i];
   const kinds = new Set(sc.shots.map((x) => x.take).filter(Boolean));
   const status = (n) => shotStatus(r, n), counts = {};
@@ -237,8 +236,10 @@ export function Shots({ ed, sel, select, ideas }) {
           <div style=${{ flex: '1 1 110px' }}>${typeof l.look === 'string' ? html`<${Pick} label="Look at" value=${l.look} options=${Object.entries(LOOKS)} set=${(v) => edit((x) => { x.head.looks[n].look = v; })} />` : html`<span class="small soft">Own angle</span>`}</div>
           <button class="iconbtn" aria-label="Remove glance" title="Remove" onClick=${() => edit((x) => x.head.looks.splice(n, 1))}><${Icon} name="trash" /></button></div>`)}
           ${(s.head.looks ?? []).length < 2 ? html`<div><button onClick=${() => edit((x) => { (x.head.looks ??= []).push({ at: 3, look: 'panel', sec: 1.2 }); })}><${Icon} name="plus" />Add a glance</button></div>` : html`<p class="small soft">More than two glances looks nervous.</p>`}</div>`
-        : html`<${Pick} label="Camera move" value=${s.take} options=${Object.entries(groups).map(([label, options]) => ({ label, options }))} set=${(v) => edit((x) => { x.take = v; })} />
-          ${take && html`<p class="small soft">${take.description} ${'onGround' in take.when ? (take.when.onGround ? 'On the ground only.' : 'In the air only.') : ''}</p>`}`}
+        : html`<${Pick} label="Camera move" value=${s.take} options=${groups} set=${(v) => edit((x) => { x.take = v; })} />
+          ${take && html`<p class="small soft">${take.description} ${needs(take.when)}</p>`}
+          ${lib.movesError && html`<p class="small bad withicon"><${Icon} name="alert" /><span>${lib.movesError}</span></p>`}
+          <details><summary class="withicon"><${Icon} name="info" />A camera move of yours is missing?</summary><p class="small soft">New camera moves of Shot Director appear here by themselves. For a take or a sequence you made in its panel in the simulator, press Save file there once.</p></details>`}
       <${Pick} label="Starts when" value=${s.cue} options=${[['', 'The camera is free'], ...cues.map((c) => [c, cueName(c)])]} set=${cueSet} />
       ${s.cue && html`<${Num} key=${`d${i}`} label="Seconds after that" value=${s.delaySec ?? 0} min=${0} max=${3600} set=${(v) => edit((x) => put(x, 'delaySec', v || undefined), 'delay')} />`}
       ${t?.t0 != null && html`<p class="small soft">About ${clock(t.t0)} to ${clock(t.t1)} into the flight.</p>`}

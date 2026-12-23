@@ -188,10 +188,20 @@ export class Editor {
     if (this.saved !== 'saved' || document.hidden) return;
     try {
       const seen = this.version;
-      const { version } = await call('GET', `version/${encodeURIComponent(this.run)}`);
+      const { version, moves } = await call('GET', `version/${encodeURIComponent(this.run)}`);
+      if (moves !== this.library.moves && !this.dead) await this.newMoves();
       if (version === seen || seen !== this.version || this.saved !== 'saved' || this.dead) return;
       await this.takeTheirs();
     } catch { /* the next look says it */ }
+  }
+
+  /** The camera moves changed (a new one in Shot Director, a file saved there, one made here): list them again. */
+  async newMoves() {
+    const library = await call('GET', `library/${encodeURIComponent(this.run)}`);
+    if (this.dead) return;
+    this.library = library;
+    this.assess();
+    this.changed();
   }
 
   async takeTheirs() {

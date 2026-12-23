@@ -191,7 +191,7 @@ class Served(unittest.TestCase):
             json.dump(h.scenario(), f)
         self.env = {"FAKE_LOG": os.path.join(d, "log"), "FAKE_SCENARIO": os.path.join(d, "s.json"), "MEDIA_LEDGER": os.path.join(d, "history.jsonl")}
         os.environ.update(self.env)
-        self.app = server.App(self.repo, self.data, h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")])
+        self.app = server.App(self.repo, self.data, h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")], library=h.library(self.data))
         threading.Thread(target=self.app.http.serve_forever, daemon=True).start()
 
     def tearDown(self):
@@ -307,6 +307,28 @@ class Served(unittest.TestCase):
         self.assertIn("Bash(curl *)", allowed)
         self.assertNotIn("Bash(rm *)", allowed)  # never offered, so never allowed
         self.assertEqual(os.path.realpath(calls[0]["cwd"]), os.path.realpath(self.repo))
+
+    def test_the_takes_a_flight_uses_go_with_it(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        got = self.ask("GET", f"/api/runs/{run}")[1]
+        self.assertIn("air-showcase", got["library"]["takes"])
+        sc = {**h.scenario(), "project": got["scenario"]["project"], "pilot": got["scenario"]["pilot"]}
+        sc["shots"][3]["take"] = "air-showcase"
+        self.ask("PUT", f"/api/runs/{run}", {"scenario": sc, "base": got["version"]})
+        folder = os.path.join(self.repo, "out", "media", run, "takes")
+        self.assertFalse(os.path.exists(folder))
+        seen = self.ask("GET", f"/api/version/{run}")[1]["moves"]
+        self.assertEqual(seen, got["library"]["moves"])
+        self.ask("POST", f"/api/work/{run}", {"step": "music"})
+        self.wait(run)
+        self.assertEqual(sorted(os.listdir(folder)), ["air-flyby.json", "air-showcase.json", "high-orbit.json", "low-hang.json", "tail-chase.json"])
+        self.assertNotEqual(self.ask("GET", f"/api/version/{run}")[1]["moves"], seen)
+        self.assertEqual(self.ask("GET", f"/api/library/{run}")[1]["takes"]["air-showcase"]["group"], "Sequences")
+
+    def test_inventing_knows_every_take(self):
+        self.wait(self.ask("POST", "/api/runs", {"invent": True, "idea": "x"})[1]["id"])
+        with open(self.env["FAKE_LOG"], encoding="utf-8") as f:
+            self.assertIn("air-showcase (78 s, air, sequence)", json.loads(f.readline())["text"])
 
     def test_ideas_are_tried_before_they_are_shown(self):
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
@@ -426,7 +448,7 @@ class Served(unittest.TestCase):
         at = posted["social.md#reddit|r/flightsim"]["at"]
         posted = self.ask("PUT", f"/api/publish/{run}", {"piece": "social.md#reddit", "place": "r/flightsim", "posted": True, "link": "https://reddit.com/r/flightsim/2"})[1]["posted"]
         self.assertEqual(posted["social.md#reddit|r/flightsim"], {"at": at, "link": "https://reddit.com/r/flightsim/2"})  # the day it was posted stays
-        again = server.App(self.repo, self.data, h.hills, command=self.app.claude.command)
+        again = server.App(self.repo, self.data, h.hills, command=self.app.claude.command, library=h.library(self.data))
         try:
             self.assertEqual(again.kit(run)["values"], {"[VIDEO LINK]": "https://youtu.be/x"})
             self.assertEqual(list(again.kit(run)["posted"]), ["social.md#reddit|r/flightsim"])
@@ -625,7 +647,7 @@ class OtherDevices(unittest.TestCase):
         self.repo, self.data = os.path.join(self.tmp.name, "repo"), os.path.join(self.tmp.name, "data")
         os.makedirs(self.repo)
         os.environ["MEDIA_LEDGER"] = os.path.join(self.tmp.name, "history.jsonl")
-        self.app = server.App(self.repo, self.data, h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")], find=lambda: ["127.0.0.1"])
+        self.app = server.App(self.repo, self.data, h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")], find=lambda: ["127.0.0.1"], library=h.library(self.data))
         self.app.lan.state["port"] = 0  # any free port for the test
         threading.Thread(target=self.app.http.serve_forever, daemon=True).start()
 

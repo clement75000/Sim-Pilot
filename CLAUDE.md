@@ -9,6 +9,9 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   - `plan.py` works out the timeline and every problem; the page only draws it.
   - `claude.py` runs the skill's steps through Claude Code; `ideas.py` asks for proposals as data and tries them.
   - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill.
+  - `takes.py` lists every camera move (Shot Director's, packs, the player's files, the skill's) and checks takes. Never
+    list one by hand; `python -m simpilot.takes` renews `built-in.sdpack`, the copy used when nothing newer is found.
+    `takes_job.mjs` asks a Shot Director checkout through its own code.
   - `publish.py` reads a flight's `publish/` kit into pieces and fields to paste, and keeps what is filled in and posted.
   - `lan.py` pairs other devices on the local network (off by default); only the computer manages them.
 - `installer/`: the Sim Pilot launcher, the release's way in (`build.py` makes the zips, `release.yml` publishes them).
@@ -28,7 +31,7 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
 - No dependencies to install. Vendored files need a GPL-3.0-compatible licence, kept beside them.
 - The page's CSP allows no inline script or style in HTML; set styles through DOM properties.
 - Costs of a continued session are running totals: take the difference (`claude.usage`).
-- Tests must not call the real Claude Code or the network.
+- Tests must not call the real Claude Code or the network, nor read this computer's Shot Director (`helpers.library`).
 - Never commit secrets, email addresses or local paths. Conventional Commits with a scope (`feat(plan): …`).
 
 ## Git workflow

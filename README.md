@@ -67,6 +67,11 @@ python app.py --repo <the repository you use the skill in>
 - Every flight is `out/media/<date>-<name>/scenario.json` in your repository, the same file the skill uses in Claude
   Code. Change it in either place: the app shows outside changes, and asks before anything of yours is overwritten.
 - The app imports the skill's own scripts for its checks and never changes them.
+- **Camera moves** are all of Shot Director's, new ones too: its built-in takes and sequences, its packs, the skill's
+  `epic-*` takes, and the takes you save as files. They are read from a `Shot-Director` checkout beside this repository
+  (or `SD_REPO`; it needs Node.js and `pnpm install` there), else from the installed add-on when it ships its list, else
+  from a copy in the app. A sequence made in Shot Director's panel appears once you press **Save file** there. Before
+  filming, the app puts the takes a flight uses into its `takes` folder.
 - **Steps** run Claude Code in your repository. It may read and edit files there, search the web, and run Python, Node
   and ffmpeg. Any other command stops it, and you decide on screen.
 - **Ideas** are small separate requests with no tools. They can change nothing until you choose one.
