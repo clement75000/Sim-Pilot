@@ -132,6 +132,8 @@ details summary{cursor:pointer;min-height:32px}
 /* work and files */
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
 button.stop:disabled{opacity:.65}
+/* What Claude made fills the pane; what it says stops where lines get too long to read. */
+.work .now :is(p,.say>*,.did){max-width:100ch}
 .say{white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Consolas,monospace;background:var(--mid);padding:10px}
 /* The steps as a route on a chart: green where it is flown, dashed magenta where it is still planned. */
 .steps{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:16px}
@@ -148,7 +150,7 @@ button.stop:disabled{opacity:.65}
 .nextword{color:var(--mag);font-weight:700}
 /* Make it: the steps keep one place (a pane of their own when wide, first when narrow); what Claude does and says is beside them.
    Only the next or running step explains itself; the others are one line, their words kept for screen readers. */
-@media(min-width:1001px){.body.work{grid-template-columns:minmax(340px,420px) minmax(0,1fr);column-gap:32px}.work .now{max-width:880px}.work .jump{display:none}
+@media(min-width:1001px){.body.work{grid-template-columns:minmax(340px,420px) minmax(0,1fr);column-gap:32px}.work .jump{display:none}
   /* The steps' pane is tinted and ruled off, out to the edges of the tab. */
   main>.body.work>.rail{align-self:stretch;margin:-24px 0 -48px -16px;padding:24px 20px 48px 16px;background:var(--page);border-right:1px solid var(--line)}}
 @media(min-width:1001px) and (min-height:640px){main>.body.work>.rail{margin-bottom:0}}
