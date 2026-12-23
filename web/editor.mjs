@@ -40,12 +40,12 @@ export class Editor {
     this.poll = setInterval(() => this.lookOutside(), 3000);
     this.plane = null; // where a pilot flying this run is now, with the track it flew and its time on the plan
     this.trail = [];
-    this.film = null; // the latest recording: {name, now, shots: name → {reason, t0, t1, steady}}
+    this.film = null; // since filming began: {name, now, shots: name → {reason, t0, t1, steady, in}, recordings, list, done}; name, list and done are the newest recording's
     this.watchPlane();
     this.assess();
   }
 
-  /** Every second while a pilot flies this run, every 3 s otherwise; with what the latest recording filmed. */
+  /** Every second while a pilot flies this run, every 3 s otherwise; with what was recorded since filming began. */
   async watchPlane() {
     let p = null, film = this.film;
     if (!document.hidden) {
@@ -258,30 +258,32 @@ export const freeName = (names, base) => {
   return n === 1 ? base : `${base}-${n}`;
 };
 
-// What the latest recording did with each shot: [class, mark, label, words in a count].
+// What was recorded of each shot since filming began: [class, mark, label, words in a count].
 export const TAKEN = {
-  filmed: ['filmed', '\u2713', 'Filmed', 'filmed'], short: ['fix', '!', 'Filmed, but cut short', 'cut short'],
-  missed: ['skip', '\u00d7', 'Skipped', 'skipped'], next: ['next', '\u25cf', 'Next: waiting for its moment, or filming', 'next'],
-  come: ['come', '', 'Still to film', 'still to film'], none: ['skip', '\u00d7', 'Not reached in this recording', 'not reached'],
+  filmed: ['filmed', '\u2713', 'Recorded', 'recorded'], next: ['next', '\u25cf', 'Next, or recording now', 'next'],
+  come: ['come', '', 'Still to record', 'still to record'], short: ['fix', '!', 'Cut short', 'cut short'],
+  missed: ['skip', '\u00d7', 'Skipped', 'skipped'], none: ['come', '', 'Not recorded', 'not recorded'],
 };
 const ENDED = { skipped: 'Skipped: its moment had passed while the camera was busy, never came, or the aircraft was not as the camera move needs.',
   refused: 'Shot Director refused the camera move.', stopped: 'Stopped before its end.', viewPicked: 'Cut short: someone picked a view in the simulator.',
   replaced: 'Cut short: another camera move replaced it.', notShown: 'Shot Director never showed it.',
   outOfRing: 'Cut short: the aircraft flew out of the camera\'s reach.', error: 'It failed with an error.' };
 
-/** Each shot as the latest recording left it. The recorder plays them one at a time, in the list's order. */
+/** Each shot as the recordings since filming began left it. The recorder plays its shot list one at a time, in order. */
 export function filmStatus(film, shots) {
   if (!film) return null;
-  const last = shots.reduce((a, x, n) => (film.shots[x.name] ? n : a), -1);
-  let next = film.now;
-  return shots.map((x, n) => {
+  const list = film.list.length ? film.list : film.recordings === 1 ? shots.map((x) => x.name) : [];
+  const last = list.reduce((a, name, n) => (film.done.includes(name) ? n : a), -1);
+  const [next, ...come] = film.now ? list.slice(last + 1) : [];
+  return shots.map((x) => {
     const got = film.shots[x.name];
-    let k;
-    if (got) k = got.reason === 'finished' ? 'filmed' : got.reason === 'skipped' ? 'missed' : 'short';
-    else if (film.now && n > last) { k = next ? 'next' : 'come'; next = false; }
-    else k = 'none';
+    let k = 'none';
+    if (x.name === next) k = 'next';
+    else if (got?.reason === 'finished') k = 'filmed';
+    else if (come.includes(x.name)) k = 'come';
+    else if (got) k = got.reason === 'skipped' ? 'missed' : 'short';
     const [cls, mark, label] = TAKEN[k];
-    return { k, cls, mark, label, got, why: got && got.reason !== 'finished' ? ENDED[got.reason] ?? `It ended: ${got.reason}.` : null };
+    return { k, cls, mark, label, got, why: got && ['missed', 'short'].includes(k) ? ENDED[got.reason] ?? `It ended: ${got.reason}.` : null };
   });
 }
 
