@@ -140,11 +140,20 @@ button.stop:disabled{opacity:.65}
 .steps li[data-next=true]{padding-block:16px 20px}.steps li[data-next=true]::before{top:30px}
 .steps li[data-next=true] .num{width:32px;height:32px;margin-left:-2px;margin-top:-2px;background:var(--mag);border-color:var(--mag);color:var(--onmag);box-shadow:0 0 0 5px var(--magsoft)}
 .steps li[data-next=true] h3{font-size:20px;line-height:1.25}.steps li[data-next=true] .leg{gap:6px}.steps li[data-next=true] .leg>div{padding-top:6px}
-.nextword{color:var(--mag);font-weight:700}@media(min-width:1001px){.body.work{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+.nextword{color:var(--mag);font-weight:700}
+/* Make it: the steps keep one place (a pane of their own when wide, first when narrow); what Claude does and says is beside them.
+   Only the next or running step explains itself; the others are one line, their words kept for screen readers. */
+@media(min-width:1001px){.body.work{grid-template-columns:minmax(320px,400px) minmax(0,1fr)}.work .now{max-width:880px}.work .jump{display:none}}
+.steps li:not([data-next=true]):not([data-running=true]){padding-block:8px}
+.steps li:not([data-next=true]):not([data-running=true]) .leg{gap:0}
+.steps li[data-running=true]{padding-block:16px 20px}.steps li[data-running=true] .leg{grid-column:2/-1;gap:6px}.steps li[data-running=true] h3{font-size:20px;line-height:1.25}
+.steps li[data-running=true] .num{width:32px;height:32px;margin-left:-2px;margin-top:-2px;background:var(--bg);border-color:var(--mag);color:var(--mag);box-shadow:0 0 0 5px var(--magsoft)}
+.steps h3 .pulse{margin:0}
+.work .jump{justify-content:flex-start;border-color:var(--mag);background:var(--magsoft)}.work .jump>.icon:first-child{color:var(--mag)}.work .jump>.icon:last-child{margin-left:auto}
 .did{display:grid;gap:8px;padding:8px 0}.did .does{color:var(--soft);font-size:14px}.did .says{white-space:pre-wrap}
 .files{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}.file{margin:0}.file video,.file img{display:block;width:100%;max-height:320px;object-fit:contain;background:var(--low)}.file audio{width:100%}
 .file figcaption{font-size:14px;overflow-wrap:anywhere;padding-top:4px}.filesets{padding:20px 16px 48px;display:grid;gap:16px;align-content:start}.filesets .fold{padding:0}.filesets .foldbody{padding-bottom:20px}
-@media(max-width:560px){.steps{grid-template-columns:28px minmax(0,1fr)}.steps li>button{grid-column:2;justify-self:start}}
+@media(max-width:560px){.steps{column-gap:12px}.steps li>button{padding-inline:12px}}
 /* What is beside the steps: one list, every line the same height. */
 .work .side>details{border-top:1px solid var(--line)}.work .side>details:last-child{border-bottom:1px solid var(--line)}
 .work .side>details>summary{min-height:48px;padding-block:12px}.work .side>details>:not(summary){padding-bottom:16px}.work .side>details+details{margin-top:-16px}
