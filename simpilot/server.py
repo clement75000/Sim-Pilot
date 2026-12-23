@@ -20,7 +20,7 @@ import threading
 import time
 import urllib.parse
 
-from . import claude, ideas, lan, plan, publish, skill, store
+from . import claude, ideas, lan, plan, publish, skill, store, takes
 from .store import Refused
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -31,11 +31,6 @@ MEDIA = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", 
 TILES = "https://a.tile.opentopomap.org https://b.tile.opentopomap.org https://c.tile.opentopomap.org https://tile.openstreetmap.org"
 CSP = (f"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: {TILES}; media-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-# Shot Director's own presets, by what the studio skill says of them. A take file with the same name wins.
-PRESETS = {"crane-reveal": (16, "ground"), "takeoff-chase": (14, "ground"), "head-on-pass": (14, "air"), "high-arc": (18, "ground"),
-           "gate-orbit": (24, "ground"), "taxi-roadside": (14, "ground"), "high-orbit": (20, "air"), "side-arc": (14, "air"),
-           "nose-gear": (12, "ground"), "taxi-follow": (14, "ground"), "gear-belly": (12, "air"), "air-flyby": (12, "air"),
-           "low-hang": (12, "air"), "tail-chase": (14, "air"), "fixed-cuts": (42, "")}
 MAX_BODY = 4_000_000
 
 
@@ -77,11 +72,12 @@ def recorded(path):
 
 
 class App:
-    def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None, find=lan.addresses):
+    def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None, find=lan.addresses, library=None):
         folder = data or store.data_folder()
         self.lan, self.lan_http, self.lan_port, self.lan_error = lan.Lan(folder, find), None, None, None
         self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
-        self.claude = claude.Claude(self.runs, folder, command)
+        self.moves = library or takes.Library(folder)
+        self.claude = claude.Claude(self.runs, folder, command, self.moves.checkout)
         self.publishing = publish.Publishing(folder)
         self.ideas = ideas.Ideas(self)
         self.token = secrets.token_urlsafe(24)
@@ -152,12 +148,23 @@ class App:
 
     # What the pages ask for ---------------------------------------------------------------------------
     def takes(self, run=None):
-        own = [("built in", os.path.join(skill.find(), "takes"))]
-        if run:
-            own.append(("this run", os.path.join(self.runs.folder(run), "takes")))
-        base = {k: {"title": k.replace("-", " ").capitalize(), "description": "", "sec": sec, "source": "Shot Director",
-                    "when": {"onGround": where == "ground"} if where else {}} for k, (sec, where) in PRESETS.items()}
-        return {**base, **plan.load_takes(own)}
+        """Every camera move a shot can use: {id: entry} (see takes.py)."""
+        return self.moves.of(self.runs.folder(run) if run else None)
+
+    def bring_takes(self, run):
+        """Before the skill films: the takes the scenario uses go into the run's folder, where director.py finds them."""
+        try:
+            sc, _ = self.runs.read(run)
+        except Refused:
+            return  # Claude may be asked to repair the file
+        self.moves.bring(self.runs.folder(run), [s["take"] for s in sc.get("shots") or [] if isinstance(s.get("take"), str)])
+
+    def moves_note(self):
+        """For a request that plans shots: what there is to choose from. The skill itself knows only some of them."""
+        side = lambda t: {True: "ground", False: "air"}.get(t["when"].get("onGround"), "any")
+        return ("Shot Director takes you may use in `shots`, by id (seconds, where): "
+                + ", ".join(f"{k} ({t['sec']:g} s, {side(t)}{', sequence' if t['group'] == 'Sequences' else ''})" for k, t in self.takes().items())
+                + ". The app copies the ones the scenario uses into the run's `takes` folder before filming.")
 
     def assess(self, run, sc):
         wrong = plan.shape_error(sc)
@@ -176,7 +183,7 @@ class App:
                                  "seat": bool(p.get("seat")), "cruise": p["speeds"]["cruise"]})
         if self._inventory is None:
             self._inventory = sorted({t for t, _, _ in plan.SC.aircraft()})
-        return {"takes": self.takes(run), "profiles": profiles, "installed": self._inventory, "axes": plan.SC.AXES, "beats": plan.SC.BEATS}
+        return {"takes": self.takes(run), "moves": self.moves.signature(self.runs.folder(run)), "movesError": self.moves.error, "profiles": profiles, "installed": self._inventory, "axes": plan.SC.AXES, "beats": plan.SC.BEATS}
 
     def check(self, run):
         """The skill's own verdict on the saved file."""
@@ -561,7 +568,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     concept = body.get("concept") if isinstance(body.get("concept"), dict) else {}
                     idea = "\n".join(f"{k}: {str(concept[k])[:600]}" for k in ideas.CONCEPT if concept.get(k)) or str(body.get("idea") or "")
                     made = app.runs.create_free(str(concept.get("title") or " ".join(idea.split()[:5]) or "new flight"))
-                    app.claude.ask(made, "invent", idea)
+                    app.claude.ask(made, "invent", idea, note=app.moves_note())
                     app.ideas.put("", closed=True)
                     return {"id": made}
                 return {"id": app.runs.create(name, body.get("copy"))}
@@ -587,7 +594,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return {**app.claude.view(run), "files": app.files(run)}
             case ("POST", "work", True):
                 allow = body.get("allow") if isinstance(body.get("allow"), list) else []
-                app.claude.ask(run, str(body.get("step") or "ask"), body.get("say"), [str(x) for x in allow])
+                step = str(body.get("step") or "ask")
+                app.bring_takes(run)
+                app.claude.ask(run, step, body.get("say"), [str(x) for x in allow], app.moves_note() if step == "invent" else "")
                 return app.claude.view(run)
             case ("POST", "stop", True):
                 app.claude.stop(run)
@@ -598,7 +607,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("GET", "live", True):
                 return app.live(run)
             case ("GET", "version", True):
-                return {"version": app.runs.read(run)[1]}
+                return {"version": app.runs.read(run)[1], "moves": app.moves.signature(app.runs.folder(run))}
+            case ("GET", "library", True):
+                return app.library(run)
             case ("PUT", "runs", True):
                 return {"version": app.runs.write(run, body.get("scenario"), body.get("base"))}
             case ("POST", "plan", True):

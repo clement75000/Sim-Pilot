@@ -126,9 +126,10 @@ def program(command=None):
     return [found]
 
 
-def start(args, text, log, cwd):
+def start(args, text, log, cwd, more=None):
     """Starts Claude Code apart from the app, with its answer going to a file. Returns its process id."""
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+    env.update(more or {})
     apart = {"creationflags": 0x08000200} if os.name == "nt" else {"start_new_session": True}  # no window, own group
     with open(log, "wb") as out, open(log + ".err", "wb") as err:
         try:
@@ -253,8 +254,8 @@ def kill_tree(pid):
 
 
 class Claude:
-    def __init__(self, runs, folder, command=None):
-        self.runs = runs
+    def __init__(self, runs, folder, command=None, checkout=None):
+        self.runs, self.checkout = runs, checkout  # Shot Director's folder, for the skill's presets.mjs
         name = hashlib.sha256(os.path.normcase(runs.repo).encode()).hexdigest()[:12]
         self.data, self.folder = folder, os.path.join(folder, "work", name)
         self.command = command or ([os.environ["SIM_PILOT_CLAUDE"]] if os.environ.get("SIM_PILOT_CLAUDE") else None)
@@ -379,8 +380,8 @@ class Claude:
     def program(self):
         return program(self.command)
 
-    def ask(self, run, step, say, allow=()):
-        """Starts a request. `step` is one of STEPS, or "ask" for the user's own words or an answer."""
+    def ask(self, run, step, say, allow=(), note=""):
+        """Starts a request. `step` is one of STEPS, or "ask" for the user's own words or an answer; `note` is what the app adds."""
         if step not in STEPS and step != "ask":
             raise Refused(422, "The app doesn't know this step.")
         say = str(say or "").strip()[:8000]
@@ -399,7 +400,7 @@ class Claude:
                 text = STEPS[step].format(idea=idea) if step == "invent" else STEPS[step] + (f" The user adds: {say}" if say else "")
             if not work["session"]:
                 text = "/media:sim-pilot " + text
-            text += RULES.format(folder=f"out/media/{run}")
+            text += (f"\n\n{note}" if note else "") + RULES.format(folder=f"out/media/{run}")
             os.makedirs(self.folder, exist_ok=True)
             log = f"{run}.{len(work['turns']) + 1:03d}.jsonl"
             args = [*self.program(), "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
@@ -411,7 +412,7 @@ class Claude:
                 args += ["--model", prefs["model"]]
             if prefs["cap"] and step in CAPPED:
                 args += ["--max-budget-usd", str(prefs["cap"])]
-            pid = start(args, text, os.path.join(self.folder, log), self.runs.repo)
+            pid = start(args, text, os.path.join(self.folder, log), self.runs.repo, {"SD_REPO": self.checkout} if self.checkout else None)
             work["turns"].append({"step": step, "say": say, "log": log, "pid": pid, "at": time.time()})
             self.keep(run, work)
             threading.Thread(target=self.follow, args=(run, len(work["turns"]) - 1), daemon=True).start()

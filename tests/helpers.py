@@ -6,7 +6,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.dont_write_bytecode = True
-from simpilot import plan, store
+from simpilot import plan, store, takes as moves
 from sim import offset
 
 LOWI = (47.2602, 11.3440)
@@ -60,10 +60,12 @@ def scenario():
 
 
 def takes():
-    from simpilot import server, skill
-    base = {k: {"title": k, "description": "", "sec": sec, "source": "Shot Director", "when": {"onGround": w == "ground"} if w else {}}
-            for k, (sec, w) in server.PRESETS.items()}
-    return {**base, **plan.load_takes([("built in", os.path.join(skill.find(), "takes"))])}
+    return library(os.path.join(ROOT, "no-such-folder")).all()
+
+
+def library(data, checkout=None, shipped=(), player=(), node=None):
+    """The takes that come with the app and the skill: tests never look at this computer's Shot Director or simulator."""
+    return moves.Library(data, checkout, (list(shipped), list(player)), node)
 
 
 def assess(s, known=True, heights=hills, past=()):

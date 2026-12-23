@@ -6,13 +6,12 @@ Distances and rates come from the aircraft profile. Wind, turns and traffic are 
 estimates.
 """
 import difflib
-import json
 import math
 import os
 import re
 import sys
 
-from . import skill
+from . import skill, takes as moves
 
 sys.path.insert(0, os.path.join(skill.find(), "scripts"))  # the skill's own code: one source of truth
 import pilot as P
@@ -378,13 +377,16 @@ def shot_times(scenario, track, takes, profile):
     for i, s in enumerate(scenario["shots"]):
         at, cue, name = f"shots[{i}]", s.get("cue"), s.get("name") or f"shot {i + 1}"
         take = takes.get(s.get("take"))
-        sec = s.get("sec") if "head" in s else (take or {}).get("sec")
-        sec = (float(sec) if number(sec) else 12.0) + (float(s["holdSec"]) if number(s.get("holdSec")) else 0)
+        hold = float(s["holdSec"]) if number(s.get("holdSec")) else None
+        sec = s.get("sec") if "head" in s else moves.length(take["take"], hold) if take else None
+        sec = float(sec) if number(sec) else 12.0
         delay = float(s["delaySec"]) if number(s.get("delaySec")) else 0.0
         row = {"want": None, "t0": None, "t1": None, "sec": sec, "why": None}
         out.append(row)
         if s.get("take") and take is None:
             bad.append(problem("unknown-take", at, f"{name} uses the camera move {s['take']!r}, which was not found."))
+        elif take and "head" not in s and moves.command_size(take["take"], **{k: s[k] for k in ("holdSec", "maxDistanceM") if k in s}) >= moves.AREA:
+            bad.append(problem("take-too-large", at, f"{name} uses {take['title']}, which is too long to be sent to Shot Director: filming would not start. Choose another camera move."))
         elif not s.get("take") and "head" not in s:
             bad.append(problem("no-camera", at, f"{name} has no camera move yet."))
         if "head" in s and not profile.get("seat"):
@@ -554,22 +556,3 @@ def assess(scenario, takes, airports, heights, past=()):
               "guess": bool(a.get("guess"))} for k, a in known.items() for e in runway_ends(a)[::2]]
     return {"seconds": round(track.t, 1), "samples": samples, "legs": track.legs, "cues": track.cues, "waypoints": track.waypoints,
             "shots": shots, "runways": lines, "pending": missing > 0, "problems": problems, "notes": notes}
-
-
-def load_takes(folders):
-    """id → {title, description, sec, when, source} of every take in the folders; later ones win."""
-    out = {}
-    for source, folder in folders:
-        if not os.path.isdir(folder):
-            continue
-        for name in sorted(os.listdir(folder)):
-            if not name.endswith(".json"):
-                continue
-            try:
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    t = json.load(f)
-                out[name[:-5]] = {"title": t.get("title", name[:-5]), "description": t.get("description", ""), "when": t.get("when") or {},
-                                  "sec": round(sum(x["durationSec"] for x in t["shots"]), 1), "source": source}
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                continue
-    return out

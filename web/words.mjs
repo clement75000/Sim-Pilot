@@ -31,3 +31,20 @@ export const title = (slug) => { const s = String(slug || 'Untitled').replace(/-
 // Which section holds the thing a problem is about.
 export const tabOf = (at) =>
   /^legs/.test(at) ? 'flight' : /^shots/.test(at) ? 'shots' : /^(start|title|aircraft|place|others)/.test(at) ? 'scene' : 'story';
+
+/** The camera moves for a list, in groups: Shot Director's own first, then the rest as they come. */
+const FIRST = ['Only in this flight', 'Made here', 'Shot Director, on the ground', 'Shot Director, in the air', 'Shot Director, anywhere', 'Sequences', 'Large scale'];
+export function moveGroups(takes) {
+  const groups = {};
+  for (const [k, t] of Object.entries(takes)) (groups[t.group] ??= []).push([k, `${t.title}, ${t.sec} s`]);
+  const place = (g) => { const n = FIRST.indexOf(g); return n < 0 ? FIRST.length : n; };
+  return Object.entries(groups).sort(([a], [b]) => place(a) - place(b)).map(([label, options]) => ({ label, options }));
+}
+
+/** When a camera move can be played, from its `when`. */
+export function needs({ onGround, minGroundSpeedKt: lo, maxGroundSpeedKt: hi, aircraft }) {
+  const speed = lo != null && hi != null ? `from ${lo} to ${hi} kt` : lo != null ? `at ${lo} kt or more` : hi != null ? (hi <= 2 ? 'parked' : `at ${hi} kt or less`) : '';
+  const where = onGround === true ? 'on the ground' : onGround === false ? 'in the air' : '';
+  const when = [where, speed].filter(Boolean).join(', ');
+  return [when && `Only ${when}.`, aircraft && `Only for ${aircraft.join(', ')}.`].filter(Boolean).join(' ');
+}
