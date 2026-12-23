@@ -203,6 +203,14 @@ def dev_name(sha):
     return "dev-" + sha[:7]
 
 
+def commit_title(message):
+    """What a commit on master changed: the pull request's title for a merge, which GitHub puts after its first line."""
+    lines = [l.strip() for l in str(message or "").splitlines() if l.strip()]
+    if len(lines) > 1 and lines[0].startswith("Merge pull request"):
+        return lines[1][:200]
+    return (lines[0] if lines else "")[:200]
+
+
 # ---------- files ----------
 
 def unblock(path):
@@ -361,8 +369,9 @@ def add_version(root, name, source_tree=None, archive=None, channel=None, **more
             shutil.copyfile(src, os.path.join(root, part))
     if state.get("current") and state.get("current") != name:
         state["previous"] = state["current"]
-    state.update(current=name, channel=channel or state.get("channel") or "stable", **more)
-    state.setdefault("versions", {})[name] = {"installed": time.strftime("%Y-%m-%dT%H:%M:%S"), "channel": channel or state["channel"]}
+    state.update(current=name, channel=channel or state.get("channel") or "stable")
+    # What it is, for the window: a development build's commit, its title and date.
+    state.setdefault("versions", {})[name] = {"installed": time.strftime("%Y-%m-%dT%H:%M:%S"), "channel": state["channel"], **more}
     for old in list(state["versions"]):
         if old not in (state.get("current"), state.get("previous")):
             del state["versions"][old]
@@ -451,8 +460,8 @@ class GitHub:
         if channel == "development":
             c = self.json("/commits/master")
             sha = c["sha"]
-            return {"version": dev_name(sha), "sha": sha, "channel": channel, "page": f"{PAGE}/commit/{sha}",
-                    "notes": (c.get("commit", {}).get("message") or "").splitlines()[0][:200],
+            title = commit_title(c.get("commit", {}).get("message"))
+            return {"version": dev_name(sha), "sha": sha, "channel": channel, "page": f"{PAGE}/commit/{sha}", "title": title, "notes": title,
                     "date": c.get("commit", {}).get("committer", {}).get("date")}
         try:
             r = self.json("/releases/latest")
@@ -489,12 +498,17 @@ class GitHub:
         return path
 
 
+def about(offer):
+    """What is kept of an offer once it is installed."""
+    return {k: offer[k] for k in ("sha", "title", "date") if offer.get(k)}
+
+
 def update(root, offer, github=None):
     """Downloads and installs what `latest` offered, as the current version."""
     folder = tempfile.mkdtemp(prefix="sim-pilot-")
     try:
         archive = (github or GitHub()).download(offer, folder)
-        return add_version(root, offer["version"], archive=archive, channel=offer["channel"])
+        return add_version(root, offer["version"], archive=archive, channel=offer["channel"], **about(offer))
     finally:
         remove_tree(folder)
 
