@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -593,6 +594,18 @@ class OtherDevices(unittest.TestCase):
     def test_off_until_turned_on(self):
         self.assertEqual(self.ask("GET", "/api/lan")[1]["running"], False)
         self.assertIsNone(self.app.lan_http)
+
+    def test_a_taken_port_is_left_for_this_start_only(self):
+        with socket.socket() as busy:
+            busy.bind(("0.0.0.0", 0))
+            busy.listen()
+            taken = busy.getsockname()[1]
+            self.app.lan.state["port"] = taken
+            self.assertTrue(self.ask("PUT", "/api/lan", {"on": True})[1]["running"])
+            self.assertNotEqual(self.app.lan_port, taken)
+        self.assertEqual(self.app.lan.state["port"], taken)
+        with open(os.path.join(self.data, "lan.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["port"], taken)
 
     def test_a_device_pairs_once_with_the_code(self):
         view = self.ask("PUT", "/api/lan", {"on": True})[1]
