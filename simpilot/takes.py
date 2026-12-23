@@ -77,8 +77,8 @@ def command_size(take, **more):
 
 
 def digest(take):
-    """The same for the same camera move: the format's version number alone changes nothing."""
-    return hashlib.sha256(json.dumps({k: v for k, v in take.items() if k != "version"}, sort_keys=True).encode()).hexdigest()[:16]
+    """The same for the same camera move: the format's version number and who signs it change nothing."""
+    return hashlib.sha256(json.dumps({k: v for k, v in take.items() if k not in ("version", "author")}, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def usable(take):
@@ -121,6 +121,7 @@ def group_of(take):
     return f"{OWN}, " + ("anywhere" if ground is None else "on the ground" if ground else "in the air")
 
 
+SKYHAWK = {"wingspanM": 11, "lengthM": 8.3, "noseM": 2.4, "scaleBy": "wingspan"}  # what the skill's epic-* takes are drawn on
 EASE, ENGINES, GEAR = ("linear", "inOut", "in", "out"), [f"engine{n}" for n in range(1, 5)], ["gearNose", "gearLeft", "gearRight"]
 ROLES = ["captain", "first-officer", "window-left", "window-right", "wing-left", "wing-right", "engine-left", "engine-right", "tail", "belly"]
 
@@ -237,6 +238,36 @@ def check(take):
     except TypeError:
         return "one of its values is of the wrong kind"
     return None
+
+
+def build(answer, base, known):
+    """A take from what Claude answered ({"title", "description", "large", "json"}): the app sets the rest. `base` is the take it is
+    a variant of, `known` the entries there are. Returns (take, id of the same take when it was kept already). Raises ValueError."""
+    given = json.loads(answer["json"])
+    if not isinstance(given, dict) or set(given) - {"when", "shots", "holds"}:
+        raise ValueError("it holds more than when, shots and holds")
+    title = " ".join(str(answer["title"]).split())[:56].strip()
+    out = {"format": "shot-director/take", "version": VERSION, "id": "", "title": title, "description": " ".join(str(answer.get("description") or "").split())[:280],
+           "license": "CC0-1.0", "tags": (["epic"] if answer.get("large") else []) + (["sequence"] if len(given.get("shots") or []) > 1 else []),
+           "when": given.get("when") or {}, "fit": base["fit"] if base else SKYHAWK, "shots": given.get("shots")}
+    if given.get("holds"):
+        out["holds"] = True
+    moves = lambda t: json.dumps([t["when"], t["fit"], t["shots"], t.get("holds", False)], sort_keys=True)
+    kept = next((k for k, e in known.items() if e["source"] == "made" and moves(e["take"]) == moves(out)), None)
+    if kept:
+        return known[kept]["take"], kept
+    names = {e["title"].lower() for e in known.values()}
+    slug = ("epic-" if answer.get("large") else "") + (store.slugify(title)[:50].strip("-") or "camera-move")
+    n = 1
+    while out["title"].lower() in names or slug + (f"-{n}" if n > 1 else "") in known:
+        n += 1
+        out["title"] = f"{title} {n}"
+    out["id"] = slug + (f"-{n}" if n > 1 else "")
+    wrong = check(out)
+    if wrong:
+        raise ValueError(wrong)
+    out["version"] = oldest_version(out)
+    return out, None
 
 
 def oldest_version(take):

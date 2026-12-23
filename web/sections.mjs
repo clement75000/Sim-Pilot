@@ -3,6 +3,7 @@ import { html, useState } from './vendor/preact-htm.mjs';
 import { call, filmStatus, freeName, removeShot, renameShot, renameWaypoint, reorder, setBeat, TAKEN } from './editor.mjs';
 import { Ask } from './ideas.mjs';
 import { MapView } from './map.mjs';
+import { Drawing, NewMove, Tested } from './take.mjs';
 import { Num, Pick, put, Text, Tick } from './parts.mjs';
 import { BEATS, clock, cueName, LEGS, legName, moveGroups, needs, title } from './words.mjs';
 import { Head, Icon, Segments, setPref, useMedia, usePrefs } from './shell.mjs';
@@ -238,8 +239,11 @@ export function Shots({ ed, sel, select, ideas }) {
           ${(s.head.looks ?? []).length < 2 ? html`<div><button onClick=${() => edit((x) => { (x.head.looks ??= []).push({ at: 3, look: 'panel', sec: 1.2 }); })}><${Icon} name="plus" />Add a glance</button></div>` : html`<p class="small soft">More than two glances looks nervous.</p>`}</div>`
         : html`<${Pick} label="Camera move" value=${s.take} options=${groups} set=${(v) => edit((x) => { x.take = v; })} />
           ${take && html`<p class="small soft">${take.description} ${needs(take.when)}</p>`}
+          ${take && html`<${Drawing} take=${take.take} />`}
           ${lib.movesError && html`<p class="small bad withicon"><${Icon} name="alert" /><span>${lib.movesError}</span></p>`}
-          <details><summary class="withicon"><${Icon} name="info" />A camera move of yours is missing?</summary><p class="small soft">New camera moves of Shot Director appear here by themselves. For a take or a sequence you made in its panel in the simulator, press Save file there once.</p></details>`}
+          <details><summary class="withicon"><${Icon} name="info" />A camera move of yours is missing?</summary><p class="small soft">New camera moves of Shot Director appear here by themselves. For a take or a sequence you made in its panel in the simulator, press Save file there once.</p></details>
+          <${NewMove} key=${`m${i}`} ed=${ed} ideas=${ideas} i=${i} />
+          ${take && ['made', 'run'].includes(take.source) && html`<${Tested} key=${s.take} ed=${ed} ideas=${ideas} id=${s.take} take=${take} i=${i} />`}`}
       <${Pick} label="Starts when" value=${s.cue} options=${[['', 'The camera is free'], ...cues.map((c) => [c, cueName(c)])]} set=${cueSet} />
       ${s.cue && html`<${Num} key=${`d${i}`} label="Seconds after that" value=${s.delaySec ?? 0} min=${0} max=${3600} set=${(v) => edit((x) => put(x, 'delaySec', v || undefined), 'delay')} />`}
       ${t?.t0 != null && html`<p class="small soft">About ${clock(t.t0)} to ${clock(t.t1)} into the flight.</p>`}

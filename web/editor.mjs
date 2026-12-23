@@ -198,6 +198,10 @@ export class Editor {
   /** The camera moves changed (a new one in Shot Director, a file saved there, one made here): list them again. */
   async newMoves() {
     const library = await call('GET', `library/${encodeURIComponent(this.run)}`);
+    this.moves(library);
+  }
+
+  moves(library) {
     if (this.dead) return;
     this.library = library;
     this.assess();
