@@ -20,7 +20,7 @@ import threading
 import time
 import urllib.parse
 
-from . import claude, ideas, lan, plan, publish, skill, store, takes
+from . import claude, ideas, lan, pack, plan, publish, skill, store, takes, tryout
 from .store import Refused
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -80,6 +80,7 @@ class App:
         self.claude = claude.Claude(self.runs, folder, command, self.moves.checkout)
         self.publishing = publish.Publishing(folder)
         self.ideas = ideas.Ideas(self)
+        self.tryouts, self.pack = tryout.Tryouts(self), pack.Pack(self)
         self.token = secrets.token_urlsafe(24)
         self.jobs = threading.Lock()  # one conversation with the simulator at a time
         self._inventory = None
@@ -166,6 +167,12 @@ class App:
                 + ", ".join(f"{k} ({t['sec']:g} s, {side(t)}{', sequence' if t['group'] == 'Sequences' else ''})" for k, t in self.takes().items())
                 + ". The app copies the ones the scenario uses into the run's `takes` folder before filming.")
 
+    def finish_note(self):
+        """For the step that makes the take pack: what it must leave alone."""
+        there = self.pack.there()
+        return ("Take pack: add only takes that were tested in the simulator, so the recordings' logs show them `finished` and you looked at the footage. Leave the others out, and say which and why."
+                + (" Already in a pull request of the pack, so don't add them again: " + ", ".join(f"{k} ({u})" for k, u in there.items()) + "." if there else ""))
+
     def assess(self, run, sc):
         wrong = plan.shape_error(sc)
         if wrong:
@@ -224,7 +231,7 @@ class App:
         """What the run has produced, newest first."""
         root, out = self.runs.folder(run), []
         for folder, dirs, names in os.walk(root):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__") and not (d == "tests" and folder == root)]
             if os.path.relpath(folder, root).count(os.sep) >= 4:
                 dirs[:] = []
             for n in names:
@@ -260,6 +267,9 @@ class App:
         root = self.runs.folder(run)
         if self.claude.running() == run:
             return "Claude is working on this flight. Stop it, or wait until it is done."
+        testing = self.tryouts.running()
+        if testing and testing["run"] == run:
+            return "A camera move is being tested for this flight. Stop the test, or wait until it is done."
         folder = self.claude.flown()
         try:
             here = bool(folder) and os.path.commonpath([os.path.abspath(folder), root]) == root
@@ -595,8 +605,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("POST", "work", True):
                 allow = body.get("allow") if isinstance(body.get("allow"), list) else []
                 step = str(body.get("step") or "ask")
+                if app.tryouts.running():
+                    raise Refused(409, "A camera move is being tested in the simulator. Stop the test, or wait until it is done.")
                 app.bring_takes(run)
-                app.claude.ask(run, step, body.get("say"), [str(x) for x in allow], app.moves_note() if step == "invent" else "")
+                app.claude.ask(run, step, body.get("say"), [str(x) for x in allow], app.moves_note() if step == "invent" else app.finish_note() if step == "finish" else "")
                 return app.claude.view(run)
             case ("POST", "stop", True):
                 app.claude.stop(run)
@@ -610,6 +622,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return {"version": app.runs.read(run)[1], "moves": app.moves.signature(app.runs.folder(run))}
             case ("GET", "library", True):
                 return app.library(run)
+            case ("POST", "takes", True):  # keeps a camera move Claude proposed
+                app.runs.folder(run)
+                return {"take": app.ideas.keep_take(run, body.get("id"), body.get("n")), "library": app.library(run)}
+            case ("GET", "tryout", True):
+                return {**app.tryouts.view(run), "pack": app.pack.view(run)}
+            case ("POST", "tryout", True):
+                match body.get("do"):
+                    case "start":
+                        app.tryouts.start(run, body.get("take"))
+                    case "stop":
+                        app.tryouts.stop()
+                    case "right" | "wrong" as said:
+                        app.tryouts.judge(run, body.get("take"), said == "right")
+                    case _:
+                        raise Refused(422, "The app doesn't know this.")
+                return {**app.tryouts.view(run), "pack": app.pack.view(run)}
+            case ("POST", "pack", True):
+                app.pack.start(run, body.get("take"))
+                return {**app.tryouts.view(run), "pack": app.pack.view(run)}
             case ("PUT", "runs", True):
                 return {"version": app.runs.write(run, body.get("scenario"), body.get("base"))}
             case ("POST", "plan", True):

@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from . import claude, plan, skill, store
+from . import claude, plan, skill, store, takes
 from .store import Refused
 
 STORY, SHOTS, ROUTE = ("story", "premise", "hook", "shorts", "axes"), ("shots", "story", "shorts"), ("legs", "shots", "story")
@@ -39,6 +39,23 @@ PROPOSALS = {"type": "object", "additionalProperties": False, "required": ["prop
 CONCEPT = {k: {"type": "string"} for k in ("title", "pitch", "question", "answer", "place", "airport", "aircraft", "light", "different")}
 CONCEPTS = {"type": "object", "additionalProperties": False, "required": ["concepts"], "properties": {"concepts": {"type": "array", "items": {
     "type": "object", "additionalProperties": False, "required": list(CONCEPT), "properties": CONCEPT}}}}
+MOVE = {"title": {"type": "string"}, "description": {"type": "string"}, "text": {"type": "string"}, "large": {"type": "boolean"}, "json": {"type": "string"}}
+MOVES = {"type": "object", "additionalProperties": False, "required": ["moves"], "properties": {"moves": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": list(MOVE), "properties": MOVE}}}}
+FORMAT = """A take is a camera move of the Shot Director add-on, in metres in the aircraft's frame from its reference point: x right, y up, z ahead. The frame follows the aircraft and its heading but
+stays level. Angles are degrees: 0 ahead of the nose, 90 the right wing, 180 behind, and a full turn may go past 360. A take is one shot, or up to 64 played one after the other: that is a sequence.
+Kinds of shot, each with `durationSec` (0.5 to 600):
+- {"kind":"orbit","durationSec":20,"radius":40,"height":6,"fromDeg":200,"toDeg":340}: an arc round the aircraft.
+- {"kind":"path","durationSec":14,"keys":[[x,y,z],...]}: a smooth line through 2 to 64 keys, evenly timed. "fromGround":true takes heights from the ground under the aircraft (only on the ground).
+  "near":"engine1" (to engine4) keeps the keys and the look target in place about that engine.
+- {"kind":"fixed","durationSec":10,"anchor":{"aheadSec":6,"side":-25,"up":2,"aboveGround":true}}: a camera left in the world while the aircraft passes; "ahead" in metres may stand for "aheadSec".
+- {"kind":"view","durationSec":4,"view":{"type":"fixed","index":0,"role":"tail"}}: one of the aircraft's own views; roles: """ + ", ".join(takes.ROLES) + """.
+All but view may have "ease" ("inOut" by default, "linear", "in", "out") and "look": {"kind":"target","point":[x,y,z],"leadSec":0} or {"kind":"direction","pitch":0,"heading":0}. No other key exists.
+Make it good to watch: one clear idea, a camera that never stops dead or passes through the aircraft (stay outside its wings, body and propeller), a pace the eye can follow, never below the ground.
+Two shots in a row meet at the same place for one flowing move, or cut to a really different angle. Up to 120 m out reads well; beyond that the aircraft is a speck, on purpose only.
+Answer with `moves`. Each has a `title` (at most 5 words, not one that exists), a `description` of what the viewer sees, for the add-on's library (one sentence, at most 200 characters), a `text` of one or two plain
+sentences for the user about why it works, `large` (true when the landscape is as much the subject as the aircraft), and `json`: the JSON text of {"when":{...},"shots":[...]}. `when` says where it makes sense:
+"onGround" true or false, "minGroundSpeedKt", "maxGroundSpeedKt", or nothing. Add "holds":true only for still cameras that last as long as the player likes."""
 HOW = """Answer with proposals. Each has a short `title`, a `text` of one or two plain sentences for a pilot who films (no code, no file terms), and `changes` to scenario.json:
 `op` "set" replaces or adds a value, "insert" puts one into a list before that index ("-" is the end), "remove" takes one out. `path` is a JSON pointer such as
 /legs/1/points/0/alt_ft. `json` is the new value written as JSON (empty for remove). Changes are applied in order, so indexes move after an insert or a remove: to rework a list,
@@ -99,6 +116,7 @@ class Ideas:
     def __init__(self, app):
         self.app, self.claude, self.lock = app, app.claude, threading.RLock()
         self.folder = os.path.join(app.claude.folder, "ideas")
+        self.judged = {}  # by log: the camera moves Shot Director's own code refuses
 
     def index(self):
         try:
@@ -130,6 +148,8 @@ class Ideas:
                 raise Refused(409, "Claude is still thinking about the last request.")
             if kind == "concepts" and not run:
                 text, schema = self.concepts(say), CONCEPTS
+            elif kind == "take" and run:
+                text, schema = self.moves(run, say, scenario, target), MOVES
             elif kind in KINDS and run:
                 text, schema = self.context(run, kind, say, scenario, target), PROPOSALS
             else:
@@ -137,6 +157,8 @@ class Ideas:
             os.makedirs(self.folder, exist_ok=True)
             rows, prefs = self.index(), self.claude.prefs()
             row = {"run": run, "kind": kind, "say": say, "at": time.time(), "log": f"{int(time.time() * 1000)}.jsonl"}
+            if kind == "take":
+                row["target"] = target
             args = [*self.claude.program(), "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
                     "--setting-sources", "", "--disable-slash-commands", "--system-prompt", "You plan flights to film in Microsoft Flight Simulator. You answer with data only.",
                     "--json-schema", json.dumps(schema, separators=(",", ":"))]
@@ -228,6 +250,68 @@ class Ideas:
                   f"At most {count} proposal{'s' if count > 1 else ''}."] + ([f"The user's wish: {say}"] if say else [])
         return "\n\n".join(parts)
 
+    def moves(self, run, say, sc, target):
+        """For new camera moves: `target` is {"base": the take to vary or "", "shot": its place in the list or None, "again": true to go on from the last answer}."""
+        if not isinstance(target, dict):
+            raise Refused(422, "Say what the new camera move starts from.")
+        known, base = self.app.takes(run), target.get("base") or ""
+        if base and base not in known:
+            raise Refused(422, "The camera move to start from is not there any more.")
+        if not base and not say and not target.get("again"):
+            raise Refused(422, "Say what the camera should do.")
+        dense = lambda t: json.dumps({k: t[k] for k in ("title", "description", "when", "fit", "holds", "shots") if k in t}, ensure_ascii=False, separators=(",", ":"))
+        parts = [FORMAT]
+        if base:
+            t = known[base]["take"]
+            parts += [f"The take to make variants of:\n{dense(t)}",
+                      f"Keep what makes it work, and its aircraft size (wingspan {t['fit']['wingspanM']} m, length {t['fit']['lengthM']} m, nose {t['fit']['noseM']} m ahead of the reference point): it is scaled to the aircraft flown."]
+        else:
+            parts += ["Takes that work, as examples:\n" + "\n".join(dense(known[k]["take"]) for k in ("epic-swoop", "side-arc", "air-showcase") if k in known),
+                      "Draw yours on a Cessna 172: wingspan 11 m, length 8.3 m, nose 2.4 m ahead of the reference point. It is scaled to the aircraft flown."]
+        parts.append("Titles that exist: " + ", ".join(e["title"] for e in known.values()) + ".")
+        n = target.get("shot")
+        shot = sc["shots"][n] if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < len(sc.get("shots") or []) else None
+        if shot:
+            story = sc.get("story") or {}
+            beat = next((b for b in story.get("beats") or [] if shot.get("name") in (b.get("shots") or [])), {})
+            parts.append("The shot it is for: " + json.dumps({"name": shot.get("name"), "starts_when": shot.get("cue"), "place": (sc.get("place") or {}).get("name"), "light": (sc.get("axes") or {}).get("light"),
+                                                              "question": story.get("question"), "beat": beat.get("beat"), "viewer": beat.get("viewer")}, ensure_ascii=False))
+        last = self.last(run)
+        if target.get("again") and last and last["kind"] == "take":
+            parts.append("What you proposed before, which the user wants different:\n" + "\n".join(dense(p["take"]) for p in self.proposed(run, last)[0]))
+        parts += [f"The user's wish: {say}"] if say else []
+        parts.append("Propose three " + ("variants, each different from the take and from each other in a way one sees at once." if base else "camera moves that answer the wish in really different ways."))
+        return "\n\n".join(parts)
+
+    def proposed(self, run, row):
+        """The camera moves of an answer that can be played, and how many can't."""
+        r, known = claude.read_log(self.log(row))["result"], self.app.takes(run)
+        data, out, failed = (r or {}).get("structured_output"), [], 0
+        base = known.get((row.get("target") or {}).get("base") or "")
+        for n, m in enumerate((data.get("moves") or [])[:4] if isinstance(data, dict) else []):
+            try:
+                take, kept = takes.build(m, base and base["take"], known)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                failed += 1
+                continue
+            out.append({"n": n, "take": take, "kept": kept, "sec": round(takes.length(take), 1), "text": str(m.get("text") or "")[:1500]})
+        judged = self.judged.get(row["log"])
+        if judged is None and out:  # Shot Director's own check, once for each answer
+            judged = self.judged[row["log"]] = {p["n"] for p, w in zip(out, self.app.moves.wrong([p["take"] for p in out])) if w}
+        bad = judged or set()
+        return [p for p in out if p["n"] not in bad], failed + len(bad)
+
+    def keep_take(self, run, log, n):
+        """Keeps a proposed camera move for every flight, read again from Claude's answer. Returns its id."""
+        with self.lock:
+            row = next((r for r in self.index() if r["run"] == run and r["log"] == log and r["kind"] == "take"), None)
+            got = next((p for p in self.proposed(run, row)[0] if p["n"] == n), None) if row else None
+            if not got:
+                raise Refused(404, "This proposal is not there any more. Ask again.")
+            if not got["kept"]:
+                self.app.moves.keep(got["take"])
+            return got["take"]["id"]
+
     # What it answered -------------------------------------------------------------------------------------
     def view(self, run, scenario=None):
         row = self.last(run)
@@ -235,7 +319,7 @@ class Ideas:
             return {"kind": None}
         log = claude.read_log(self.log(row))
         r, used = log["result"], claude.usage(log)[0]
-        out = {"id": row["log"], "kind": row["kind"], "say": row["say"], "busy": self.busy(row), "error": None, "used": used, "proposals": [], "concepts": [], "failed": 0}
+        out = {"id": row["log"], "kind": row["kind"], "say": row["say"], "busy": self.busy(row), "error": None, "used": used, "proposals": [], "concepts": [], "moves": [], "target": row.get("target"), "failed": 0}
         data = (r or {}).get("structured_output")
         if row.get("stopped"):
             out["error"] = "Stopped."
@@ -247,6 +331,8 @@ class Ideas:
             out["error"] = claude.last_words(self.log(row))
         elif r and row["kind"] == "concepts":
             out["concepts"] = [c for c in data.get("concepts") or [] if isinstance(c, dict)][:4]
+        elif r and row["kind"] == "take":
+            out["moves"], out["failed"] = self.proposed(run, row)
         elif r and scenario is not None:
             now = {(p["at"], p["code"]) for p in self.app.assess(run, scenario)["problems"]}
             for p in (data.get("proposals") or [])[:4]:

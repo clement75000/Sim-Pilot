@@ -47,7 +47,7 @@ def write_file(path, data):
 GROUPS = [
     ("temp", "Temporary files", "Files left half written, caches, stop signals.", False),
     ("edit", "Edit working files", "Segments and clips the cut is rendered from. Rendering again makes them again.", False),
-    ("checks", "Checks and contact sheets", "Screenshots, sound tests and contact sheets made while checking.", False),
+    ("checks", "Checks and contact sheets", "Screenshots, sound tests, tests of camera moves and contact sheets made while checking.", False),
     ("logs", "Flight logs and film plans", "What the pilot and the recorder wrote, and the plans made from the scenario.", False),
     ("raw", "Raw footage", "What was filmed in the simulator. Only flying again makes it again.", True),
     ("music", "Music", "The samples, the one you picked, and the full score.", True),
@@ -57,7 +57,7 @@ GROUPS = [
     ("lessons", "Lessons", "What was learnt on this flight.", True),
     ("other", "Other files", "Anything the app doesn't know.", True),
 ]
-TOP = {"raw": "raw", "segments": "edit", "edit": "edit", "edl.json": "edit", "checks": "checks", "sheets": "checks", "contact": "checks",
+TOP = {"raw": "raw", "segments": "edit", "edit": "edit", "edl.json": "edit", "checks": "checks", "tests": "checks", "sheets": "checks", "contact": "checks",
        "frames": "checks", "pilot": "logs", "rehearsal": "logs", "logs": "logs", "music": "music", "videos": "finals", "publish": "finals",
        "package": "finals", "thumbnails": "finals", "thumbs": "finals", "covers": "finals", "takes": "takes", "stage": "stage",
        "backup": "stage", "lessons.md": "lessons", "__pycache__": "temp", "tmp": "temp", "temp": "temp"}

@@ -78,6 +78,22 @@ python app.py --repo <the repository you use the skill in>
 - **Stop** tells the pilot to hand the aircraft back before Claude Code is ended. Closing the app stops nothing: open it
   again and the work is still there.
 
+## Make a camera move
+
+On a shot, **Make a variant of this one** or **Make a new camera move**, and say what the camera should do. Claude draws
+three, shown from above and from the side. **Use for** the shot, or **Keep for later**: it then stays under Made here,
+for every flight.
+
+To share one in Shot Director's `cinematic-flight` pack, it has to be tested first:
+
+1. **Test it in the simulator** plays it on the aircraft you have loaded and records it (Windows, with Shot Director and
+   ffmpeg). The app never flies for this: it waits up to 5 minutes for the aircraft to be in the air, or as the move
+   needs it. A recording of the flight that shows the move to its end counts too.
+2. Watch the recording, then **It looks right**, or **Change it** to draw three more from it.
+3. **Add to the Shot Director pack** opens a pull request to `dev` in the `Shot-Director` checkout's repository, or joins
+   the one still open. It needs git, the GitHub CLI signed in, and Node.js, and never touches your checkout. Nothing is
+   added without a passed test, and a move changed since has to be tested again.
+
 ## Publish
 
 The **Publish** tab holds only what gets posted, from the `publish/` folder that the Cut step writes. Everything Claude

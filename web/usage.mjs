@@ -12,7 +12,7 @@ export function useUsage() {
 }
 export const NAMES = {
   invent: 'Invent', film: 'Film', review: 'Review', cut: 'Cut', music: 'Music', finish: 'Finish', ask: 'Requests in your words',
-  concepts: 'Flight concepts', story: 'Story ideas', sharpen: 'Sharper story', scene: 'Light and weather', route: 'Route ideas', shots: 'Shot plans', shot: 'Ideas for a shot', fix: 'Fixes', critic: 'Critic',
+  concepts: 'Flight concepts', story: 'Story ideas', sharpen: 'Sharper story', scene: 'Light and weather', route: 'Route ideas', shots: 'Shot plans', shot: 'Ideas for a shot', take: 'New camera moves', fix: 'Fixes', critic: 'Critic',
 };
 /** claude-opus-5-5 → Opus 5.5; anything else as it is. */
 export const modelName = (id) => { const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id); return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id; };

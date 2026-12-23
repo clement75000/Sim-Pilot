@@ -433,3 +433,10 @@ mark.hole[data-filled=true]{background:var(--goodsoft);color:var(--good);font-we
 .copymode .pastehead .copybtn{min-height:36px;padding:2px 10px;font-size:13px}
 .copymode .cellcopy{display:flex;align-items:center;gap:6px}.copymode .cellcopy .blockcopy{position:static;flex:none}
 .md a.filelink{text-decoration:none}.md a.filelink code{border-color:var(--mag);color:var(--mag)}
+
+/* camera moves: the drawing, the form, the test */
+.drawing{display:grid;grid-template-columns:repeat(2,minmax(0,150px));gap:4px 12px}.drawing figure{margin:0}.drawing svg{display:block;width:100%;height:auto;background:var(--page);border:1px solid var(--line);border-radius:var(--r)}
+.drawing path{fill:none;stroke-linecap:round;stroke-linejoin:round}.drawing .craft{stroke:var(--ink);stroke-width:2.5}.drawing .way{stroke:var(--mag);stroke-width:1.8}
+.drawing circle{stroke:var(--mag);stroke-width:1.5}.drawing circle.from{fill:var(--bg)}.drawing circle.to{fill:var(--mag)}.drawing text{font-size:9px;fill:var(--ink);font-weight:700}
+.drawing .key{grid-column:1/-1;margin:0}.drawing .key span{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--mag);margin:0 5px 0 0}.drawing .key .to{background:var(--mag);margin-left:10px}
+.newmove,.tested{border:1px solid var(--line);border-radius:var(--r);padding:16px;background:var(--page)}.tested video{width:100%;border-radius:var(--r);background:#000}

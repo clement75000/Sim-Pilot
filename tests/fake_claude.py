@@ -37,7 +37,14 @@ send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rate
 if "--json-schema" in args:
     time.sleep(float(os.environ.get("FAKE_WAIT", "0")))
     change = lambda path, v: {"op": "set", "path": path, "json": json.dumps(v)}
-    if '"concepts"' in args[args.index("--json-schema") + 1]:
+    if '"moves"' in args[args.index("--json-schema") + 1]:
+        orbit = {"kind": "orbit", "durationSec": 16, "radius": 34, "height": 9, "fromDeg": 200, "toDeg": 20, "look": {"kind": "target", "point": [0, 0, 1]}}
+        dive = {"kind": "path", "durationSec": 12, "ease": "in", "keys": [[-70, 60, -90], [-30, 26, -40], [-14, 7, -6], [-9, 2, 16]]}
+        move = lambda title, description, text, large, **j: {"title": title, "description": description, "text": text, "large": large, "json": json.dumps(j)}
+        data = {"moves": [move("Ridge reveal", "Sweeps from behind the tail to ahead of the nose as the ridge slides past.", "The far ridge moves against the wing, so the valley feels deep.", True, when={"onGround": False}, shots=[orbit]),
+                          move("Dive and settle", "Falls onto the left wing from high behind, then circles away.", "The drop gives the height, the turn gives the calm after it.", False, when={"onGround": False}, shots=[dive, {**orbit, "fromDeg": -30, "toDeg": 150}]),
+                          move("Broken", "x", "x", False, when={}, shots=[{**orbit, "radius": 9000}])]}
+    elif '"concepts"' in args[args.index("--json-schema") + 1]:
         data = {"concepts": [{"title": t, "pitch": p, "question": q, "answer": "Yes, with minutes to spare.", "place": where, "airport": icao, "aircraft": "c172", "light": light,
                               "different": "A storm drives the story, and the route has no way back."} for t, p, q, where, icao, light in (
             ("Out through Seefeld", "A Skyhawk is boxed in by the Inn valley as cloud closes both ends. There is one low saddle left.", "Is there a way out without climbing over the mountains?", "Innsbruck, Austria", "LOWI", "September, an hour before sunset, clouds building"),

@@ -3,14 +3,18 @@ import copy
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers as h
-from simpilot import takes
+from simpilot import pack as packs
+from simpilot import server, takes, tryout
+from simpilot.store import Refused
 
 
 def take(name="my-move", **more):
@@ -34,7 +38,7 @@ def write(path, data):
 INDEX = """export const PACK_FORMAT = 'shot-director/pack';
 export const FORMAT_VERSION = 5;
 export const BUILT_IN_TAKES = %s;
-export const parseDocumentValue = (t) => (t.title === 'Refused' ? { ok: false, error: 'not by my rules' } : { ok: true });
+export const parseDocumentValue = (t) => ([t, ...(t.takes ?? [])].some((x) => x.title === 'Refused') ? { ok: false, error: 'not by my rules' } : { ok: true });
 """
 
 
@@ -137,6 +141,204 @@ class InThePlan(unittest.TestCase):
         from simpilot import plan
         r = plan.assess(copy.deepcopy(s), known, lambda i: h.airport(), h.hills)
         self.assertIn("take-too-large", h.codes(r))
+
+
+class Making(unittest.TestCase):
+    """A new camera move from Claude's answer to the pack, with stand-ins for Claude Code, the simulator and GitHub."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.at = lambda *p: os.path.join(self.tmp.name, *p)
+        env = mock.patch.dict(os.environ, {"FAKE_LOG": self.at("log"), "FAKE_GH": self.at("gh.json"), "MEDIA_LEDGER": self.at("history.jsonl"), "GIT_CONFIG_GLOBAL": self.at("gitconfig"),
+                                           "GIT_CONFIG_NOSYSTEM": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+        write(self.at("gitconfig"), "[user]\nname = T\nemail = t@example.com\n[init]\ndefaultBranch = dev\n[core]\nautocrlf = false\n")
+        self.app = server.App(self.at("repo"), self.at("data"), h.hills, command=[sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_claude.py")], library=h.library(self.at("data")))
+        self.addCleanup(self.app.http.server_close)
+        self.app.tryouts.director = os.path.join(h.ROOT, "tests", "fake_director.py")
+        self.app.pack.tools = {"gh": [sys.executable, "-B", os.path.join(h.ROOT, "tests", "fake_gh.py")]}
+        flown = mock.patch.object(self.app.claude, "flown", lambda: self.flying)
+        self.flying = None
+        flown.start()
+        self.addCleanup(flown.stop)
+        self.run_ = self.app.runs.create("x")
+        self.folder = self.app.runs.folder(self.run_)
+
+    def until(self, done, seconds=20):
+        end = time.time() + seconds
+        while time.time() < end:
+            if done():
+                return
+            time.sleep(0.05)
+        self.fail("it took too long")
+
+    def refused(self, status, f, *args):
+        with self.assertRaises(Refused) as e:
+            f(*args)
+        self.assertEqual(e.exception.status, status, e.exception)
+        return str(e.exception)
+
+    def play(self, name, end="finished"):
+        with mock.patch.dict(os.environ, {"FAKE_END": end}):
+            self.app.tryouts.start(self.run_, name)
+        self.until(lambda: not self.app.tryouts.running())
+        return self.app.tryouts.view(self.run_)["tests"][name]
+
+    def test_claude_draws_and_the_user_keeps(self):
+        ask = lambda say, **target: self.app.ideas.ask(self.run_, "take", say, h.scenario(), target)
+        self.refused(422, ask, "")
+        self.refused(422, lambda: ask("x", base="not-there"))
+        ask("Lower", base="side-arc", shot=3, name="s4")
+        self.until(lambda: not self.app.ideas.view(self.run_)["busy"])
+        got = self.app.ideas.view(self.run_)
+        self.assertEqual(([m["take"]["id"] for m in got["moves"]], got["failed"], got["target"]["shot"]), (["epic-ridge-reveal", "dive-and-settle"], 1, 3))
+        first, second = [m["take"] for m in got["moves"]]
+        self.assertEqual((first["version"], first["license"], first["tags"], second["tags"]), (4, "CC0-1.0", ["epic"], ["sequence"]))
+        self.assertEqual(first["fit"], self.app.takes()["side-arc"]["take"]["fit"])  # a variant keeps its aircraft
+        with open(self.at("log"), encoding="utf-8") as f:
+            text = json.loads(f.readline())["text"]
+        for words in ("variants of", '"radius":50', "The user's wish: Lower", '"name": "s4"', "Air showcase"):
+            self.assertIn(words, text)
+        self.assertEqual(self.app.ideas.keep_take(self.run_, got["id"], 0), "epic-ridge-reveal")
+        self.assertEqual(self.app.ideas.keep_take(self.run_, got["id"], 0), "epic-ridge-reveal")  # twice is once
+        self.assertEqual(self.app.ideas.view(self.run_)["moves"][0]["kept"], "epic-ridge-reveal")
+        self.refused(404, self.app.ideas.keep_take, self.run_, got["id"], 7)
+        other = self.app.runs.create("another")
+        self.assertEqual(self.app.takes(other)["epic-ridge-reveal"]["group"], "Made here")
+
+    def test_a_title_or_id_that_exists_gets_a_number(self):
+        shots = {"when": {}, "shots": take()["shots"]}
+        got, _ = takes.build({"title": "Side arc", "large": False, "json": json.dumps(shots)}, None, self.app.takes())
+        self.assertEqual((got["id"], got["title"]), ("side-arc-2", "Side arc 2"))
+        for bad in ("[]", "{", json.dumps({**shots, "fit": {}}), json.dumps({"shots": 3})):
+            with self.assertRaises((ValueError, TypeError)):
+                takes.build({"title": "x", "json": bad}, None, {})
+
+    def test_the_test_in_the_simulator(self):
+        self.app.moves.keep(take())
+        t = self.app.tryouts
+        self.refused(409, t.judge, self.run_, "my-move", True)  # never played
+        self.flying = "somewhere"
+        self.assertIn("pilot", self.refused(409, t.start, self.run_, "my-move"))
+        self.flying = None
+        with mock.patch.object(self.app.claude, "running", lambda: "other"):
+            self.refused(409, t.start, self.run_, "my-move")
+        self.assertIn("not running", self.play("my-move", "no simulator")["why"])
+        got = self.play("my-move", "outOfRing")
+        self.assertIn("reach", got["why"])
+        self.refused(409, t.judge, self.run_, "my-move", True)  # cut short
+        self.assertFalse(t.passed(take()))
+        got = self.play("my-move")
+        self.assertEqual((got["reason"], got["ok"], got["aircraft"], got["why"]), ("finished", None, "Test Skyhawk", None))
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, *got["clip"].split("/"))))
+        self.assertFalse(t.passed(take()))  # nobody looked yet
+        t.judge(self.run_, "my-move", False)
+        self.assertFalse(t.passed(take()))
+        t.judge(self.run_, "my-move", True)
+        self.assertTrue(t.passed(take()))
+        self.assertTrue(t.passed({**take(), "version": 5, "author": "someone"}))
+        self.assertFalse(t.passed(take(description="changed since")))
+        self.assertIsNone(self.app.filming(self.folder, None))  # not a recording of the flight
+        self.assertEqual(self.app.files(self.run_), [])
+        self.assertEqual(self.app.runs.outputs(self.run_)["other"]["files"], 0)
+
+    def test_stopping_a_test(self):
+        self.app.moves.keep(take())
+        with mock.patch.dict(os.environ, {"FAKE_END": "wait"}):
+            self.app.tryouts.start(self.run_, "my-move")
+        self.until(lambda: self.app.tryouts.view(self.run_)["now"]["doing"] == "waiting")
+        self.refused(409, self.app.tryouts.start, self.run_, "my-move")
+        self.assertIn("being tested", self.app.in_use(self.run_))
+        self.app.tryouts.stop()
+        self.until(lambda: not self.app.tryouts.running())
+        got = self.app.tryouts.view(self.run_)["tests"]["my-move"]
+        self.assertEqual((got["reason"], got["why"]), ("error", tryout.ENDED["stopped"]))
+        self.assertTrue(got["clip"])  # the director closed its recording
+
+    def test_a_take_the_flight_filmed_counts_as_played(self):
+        path = write(os.path.join(self.folder, "takes", "my-move.json"), take())
+        os.utime(path, (1, 1))
+        write(os.path.join(self.folder, "raw", "film.mp4"), "video")
+        write(os.path.join(self.folder, "logs", "film.shots.jsonl"), json.dumps({"name": "s1", "take": "my-move", "reason": "finished", "t0": 5, "t1": 15}))
+        got = self.app.tryouts.view(self.run_)["tests"]["my-move"]
+        self.assertEqual((got["filmed"], got["clip"], got["ok"]), (True, "raw/film.mp4", None))
+        self.assertFalse(self.app.tryouts.passed(take()))
+        self.app.tryouts.judge(self.run_, "my-move", True)
+        self.assertTrue(self.app.tryouts.passed(take()))
+        write(path, take(description="changed after it was filmed"))
+        self.assertIsNone(self.app.tryouts.view(self.run_)["tests"]["my-move"])
+
+    # The pack ----------------------------------------------------------------------------------------------
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.at("Shot-Director"), check=True, capture_output=True, text=True, encoding="utf-8").stdout
+
+    def shot_director(self):
+        """Its repository as the export needs it, with a bare one as its GitHub."""
+        repo = self.at("Shot-Director")
+        write(os.path.join(repo, "packages", "take-format", "src", "index.ts"), INDEX % json.dumps([take("one")]))
+        write(os.path.join(repo, "packages", "take-format", "src", "schema.ts"), "export const FORMAT_VERSION = 4;")
+        write(os.path.join(repo, "packs", "cinematic-flight", "cinematic-flight.sdpack"), json.dumps({**pack(take("packed")), "author": "someone"}, indent=2) + "\n")
+        write(os.path.join(repo, "packs", "README.md"), "| Pack | Takes | What |\n| --- | ----- | --- |\n| [cinematic-flight](cinematic-flight/cinematic-flight.sdpack) | 1     | Moves |\n")
+        self.git("init", "-q", "--bare", self.at("hub"), cwd=self.tmp.name)
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "start")
+        self.git("tag", "v0.1.1")
+        self.git("remote", "add", "origin", self.at("hub"))
+        self.git("push", "-q", "origin", "dev")
+        self.app.moves = self.app.moves.__class__(self.at("data"), repo, ([], []))
+
+    def send(self, name):
+        self.app.pack.start(self.run_, name)
+        self.until(lambda: not self.app.pack.busy)
+        return self.app.pack.view(self.run_)["packed"][name]
+
+    @unittest.skipUnless(shutil.which("node") and shutil.which("git"), "needs Node.js and git")
+    def test_only_a_tested_take_goes_into_the_pack(self):
+        self.shot_director()
+        self.app.moves.keep(take())
+        self.app.moves.keep(take("second"))
+        write(self.at("Shot-Director", "notes.txt"), "the user's own work")
+        before = (self.git("status", "--porcelain"), self.git("branch"), self.git("rev-parse", "HEAD"))
+        self.assertIn("Test this", self.refused(409, self.app.pack.start, self.run_, "my-move"))
+        self.play("my-move", "viewPicked")
+        self.refused(409, self.app.pack.start, self.run_, "my-move")
+        self.play("my-move")
+        self.refused(409, self.app.pack.start, self.run_, "my-move")  # played, but nobody said it looks right
+        self.app.tryouts.judge(self.run_, "my-move", True)
+        self.refused(422, self.app.pack.start, self.run_, "one")  # Shot Director's own
+        got = self.send("my-move")
+        self.assertEqual((got["url"], got["error"]), ("https://github.com/x/y/pull/1", None))
+        self.play("second")
+        self.app.tryouts.judge(self.run_, "second", True)
+        self.assertEqual(self.send("second")["url"], "https://github.com/x/y/pull/1")  # joins the open one
+        with open(self.at("gh.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+        self.assertEqual(len(rows), 1)
+        branch = rows[0]["headRefName"]
+        out = json.loads(self.git("show", f"{branch}:{packs.FILE}", cwd=self.at("hub")))
+        self.assertEqual([(t["id"], t.get("author"), t["version"]) for t in out["takes"]][1:], [("my-move", "someone", 4), ("second", "someone", 4)])
+        self.assertIn("| 3     | Moves |", self.git("show", f"{branch}:packs/README.md", cwd=self.at("hub")))
+        self.assertEqual(self.git("log", "--format=%s", f"dev..{branch}", cwd=self.at("hub")).split("\n")[:2], ["feat(packs): Second take", "feat(packs): My move take"])
+        self.assertEqual((self.git("status", "--porcelain"), self.git("branch"), self.git("rev-parse", "HEAD")), before)  # the user's checkout is untouched
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
+        self.assertIn("my-move (https://github.com/x/y/pull/1)", self.app.finish_note())
+
+    @unittest.skipUnless(shutil.which("node") and shutil.which("git"), "needs Node.js and git")
+    def test_what_the_pack_refuses(self):
+        self.shot_director()
+        near = {"kind": "path", "durationSec": 5, "keys": [[0, 0, 0], [1, 1, 1]], "near": "gearLeft"}
+        for name, more, words in (("wheels", {"shots": [near]}, "can't read yet"), ("clash", {"title": "Packed"}, "already has another"), ("bad", {"title": "Refused"}, "own check refused")):
+            self.app.moves.keep(take(name, **more))
+            self.play(name)
+            self.app.tryouts.judge(self.run_, name, True)
+            got = self.send(name)
+            self.assertIsNone(got["url"])
+            self.assertIn(words, got["error"])
+        self.assertEqual(self.git("branch", cwd=self.at("hub")).split(), ["*", "dev"])
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
 
 
 if __name__ == "__main__":
