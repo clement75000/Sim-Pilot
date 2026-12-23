@@ -68,12 +68,24 @@ export class Editor {
     this.planeTimer = setTimeout(() => this.watchPlane(), p ? 1000 : 3000);
   }
 
-  /** The time on the plan nearest to where the aircraft is: going on from the last one, since a route may cross itself. */
+  /**
+   * The aircraft's time on the plan. The shots start on the pilot's cues, so it is placed from the latest one:
+   * after the place that cue has on the plan and before the next cue it has yet to send, at the nearest point
+   * of that stretch, and never back. Without a cue the plan knows, the nearest point of the whole plan.
+   */
   onPlan(p, after) {
     const s = this.result?.samples;
     if (!s?.length) return null;
     const k = Math.cos((p.lat * Math.PI) / 180), far = (q) => (q.lat - p.lat) ** 2 + ((q.lon - p.lon) * k) ** 2;
     const near = (list) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const span = cueSpan(this.result, p.cue);
+    if (span) {
+      const from = after != null && after >= span.t0 && after <= span.t1 ? after : span.t0;
+      // A flight runs about as fast as its plan: not much further than the time since the cue.
+      const to = Math.min(span.t1, p.cue.ago == null ? Infinity : span.t0 + p.cue.ago * 1.5 + 30);
+      const pool = s.filter((q) => q.t >= from && q.t <= to);
+      return pool.length ? near(pool).t : from;
+    }
     const ahead = after == null ? [] : s.filter((q) => q.t >= after - 20 && q.t <= after + 300);
     // With nothing to go on, the earliest place about as near in a leg of the kind the pilot flies now:
     // a flight back to where it left starts at the start, and its approach is the landing, not the climb-out.
@@ -245,6 +257,45 @@ export const freeName = (names, base) => {
   while (names.includes(n === 1 ? base : `${base}-${n}`)) n++;
   return n === 1 ? base : `${base}-${n}`;
 };
+
+// What the latest recording did with each shot: [class, mark, label, words in a count].
+export const TAKEN = {
+  filmed: ['filmed', '\u2713', 'Filmed', 'filmed'], short: ['fix', '!', 'Filmed, but cut short', 'cut short'],
+  missed: ['skip', '\u00d7', 'Skipped', 'skipped'], next: ['next', '\u25cf', 'Next: waiting for its moment, or filming', 'next'],
+  come: ['come', '', 'Still to film', 'still to film'], none: ['skip', '\u00d7', 'Not reached in this recording', 'not reached'],
+};
+const ENDED = { skipped: 'Skipped: its moment had passed while the camera was busy, never came, or the aircraft was not as the camera move needs.',
+  refused: 'Shot Director refused the camera move.', stopped: 'Stopped before its end.', viewPicked: 'Cut short: someone picked a view in the simulator.',
+  replaced: 'Cut short: another camera move replaced it.', notShown: 'Shot Director never showed it.',
+  outOfRing: 'Cut short: the aircraft flew out of the camera\'s reach.', error: 'It failed with an error.' };
+
+/** Each shot as the latest recording left it. The recorder plays them one at a time, in the list's order. */
+export function filmStatus(film, shots) {
+  if (!film) return null;
+  const last = shots.reduce((a, x, n) => (film.shots[x.name] ? n : a), -1);
+  let next = film.now;
+  return shots.map((x, n) => {
+    const got = film.shots[x.name];
+    let k;
+    if (got) k = got.reason === 'finished' ? 'filmed' : got.reason === 'skipped' ? 'missed' : 'short';
+    else if (film.now && n > last) { k = next ? 'next' : 'come'; next = false; }
+    else k = 'none';
+    const [cls, mark, label] = TAKEN[k];
+    return { k, cls, mark, label, got, why: got && got.reason !== 'finished' ? ENDED[got.reason] ?? `It ended: ${got.reason}.` : null };
+  });
+}
+
+/**
+ * Where the pilot's latest cue ({cue, n}: the n-th of that name) lies on the plan: from its time there to
+ * the next cue the plan sends. Null when the plan never sends it (a go-around, say).
+ */
+export function cueSpan(result, cue) {
+  if (!cue?.cue) return null;
+  const all = [...(result?.cues ?? [])].sort((a, b) => a.t - b.t), same = all.filter((c) => c.cue === cue.cue);
+  if (!same.length) return null;
+  const t0 = same[Math.min(cue.n ?? 0, same.length - 1)].t;
+  return { t0, t1: all.find((c) => c.t > t0)?.t ?? Math.max(result.seconds ?? t0, t0) };
+}
 
 /** The director films in list order: puts shot i where its moment comes. Returns its new index. */
 export function reorder(sc, i, cues) {

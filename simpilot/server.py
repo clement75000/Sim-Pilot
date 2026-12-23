@@ -50,6 +50,7 @@ class App:
         self.token = secrets.token_urlsafe(24)
         self.jobs = threading.Lock()  # one conversation with the simulator at a time
         self._inventory = None
+        self._cues, self._cue_lock = (None, 0, []), threading.Lock()  # the pilot's cues, as far as read
         app = self
 
         class Bound(Handler):
@@ -326,8 +327,50 @@ class App:
             except ValueError:
                 continue
             if isinstance(r, dict) and all(isinstance(r.get(k), (int, float)) for k in ("lat", "lon")):
-                return {"flying": True, **{k: r.get(k) for k in ("t", "lat", "lon", "alt_ft", "agl_ft", "gs", "hdg", "track", "phase", "ground")}}
+                got = {"flying": True, **{k: r.get(k) for k in ("t", "lat", "lon", "alt_ft", "agl_ft", "gs", "hdg", "track", "phase", "ground")}}
+                cues = self.cues(os.path.join(folder, "pilot.jsonl"))
+                # The pilot adds each flight to the same log, and ends each one with plan-end or abort-<why>.
+                ends = [i for i, (c, _) in enumerate(cues[:-1]) if c == "plan-end" or c.startswith("abort-")]
+                cues = cues[ends[-1] + 1:] if ends else cues
+                if cues:
+                    # Its latest cue, the n-th of that name, `ago` seconds before this line: the shots start
+                    # on cues, so the page puts the aircraft on the plan from it.
+                    name, at = cues[-1]
+                    got["cue"] = {"cue": name, "n": sum(c == name for c, _ in cues) - 1,
+                                  "ago": round(r["t"] - at, 1) if isinstance(r.get("t"), (int, float)) else None}
+                return got
         return {"flying": True}
+
+    def cues(self, path):
+        """Every cue the pilot sent so far, as (cue, t): read once, then only what was added since."""
+        with self._cue_lock:
+            return self._read_cues(path)
+
+    def _read_cues(self, path):
+        seen, done, cues = self._cues
+        if seen != path:
+            done, cues = 0, []
+        try:
+            with open(path, "rb") as f:
+                if f.seek(0, os.SEEK_END) < done:  # emptied or replaced: read it again from the start
+                    done, cues = 0, []
+                f.seek(done)
+                new = f.read()
+        except OSError:
+            return []
+        cues = list(cues)
+        end = new.rfind(b"\n") + 1  # a line being written is read next time
+        for line in new[:end].splitlines():
+            if b'"cue"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and isinstance(r.get("cue"), str) and isinstance(r.get("t"), (int, float)):
+                cues.append((r["cue"], r["t"]))
+        self._cues = (path, done + end, cues)
+        return cues
 
     def places(self, words):
         try:
