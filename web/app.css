@@ -179,7 +179,12 @@ button.stop:disabled{opacity:.65}
 .ideas{padding:16px;border-bottom:1px solid var(--line);background:var(--low);display:grid;gap:12px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}
 .cards article{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;display:flex;flex-direction:column;gap:8px}.cards article[data-on=true]{border-color:var(--mag);box-shadow:inset 0 0 0 1px var(--mag)}
-.cards .foot{margin-top:auto;padding-top:4px}.cards dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}.cards dt{color:var(--soft);display:flex;align-items:center;gap:6px}.cards dt .icon{width:15px;height:15px}.cards dd{margin:0}
+.cards .foot{margin-top:auto;padding-top:4px}
+/* A concept: the pitch, then one ruled line per fact, then the choice. The parts start at the same height in cards side by side. */
+.concepts article{display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:0;padding:20px}.concepts article h3{font-size:18px;margin-bottom:8px}
+.concepts dl{margin:16px 0 0}.concepts dl>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.concepts dt{color:var(--soft);display:flex;align-items:center;gap:6px;align-self:start}.concepts dt .icon{width:15px;height:15px}.concepts dd{margin:0}
+.concepts .foot{border-top:1px solid var(--line);padding-top:16px}
 .wish input{flex:1 1 260px;width:auto}.concepts{padding:20px;background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--mag);border-radius:var(--r);box-shadow:var(--shadow)}
 .ask{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px}button.ai{border-color:var(--mag);color:var(--mag);background:var(--magsoft);font-weight:700}button.ai:disabled{border-color:var(--line);color:var(--soft)}
 .meter{font-size:14px;font-weight:400;gap:4px 16px;flex-wrap:wrap;box-shadow:none}
