@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { Pick } from './parts.mjs';
-import { Head, Icon } from './shell.mjs';
+import { Head, Icon, toTop } from './shell.mjs';
 import { Usual } from './usage.mjs';
 import { clock, moveGroups, needs } from './words.mjs';
 
@@ -56,7 +56,7 @@ export function Drawing({ take }) {
 export function NewMove({ ed, ideas, i }) {
   const [base, setBase] = useState(null), [wish, setWish] = useState('');
   const shot = ed.scenario.shots[i], takes = ed.library.takes, known = !!takes[shot.take];
-  const send = (e) => { e.preventDefault(); ideas.ask('take', wish, { base, shot: i, name: shot.name }); setBase(null); setWish(''); scrollTo({ top: 0 }); };
+  const send = (e) => { e.preventDefault(); ideas.ask('take', wish, { base, shot: i, name: shot.name }); setBase(null); setWish(''); toTop(); };
   if (base === null) return html`<div class="row">${known && html`<button type="button" class="ai" disabled=${ideas.busy} onClick=${() => setBase(shot.take)}><${Icon} name="ai" />Make a variant of this one</button>`}
     <button type="button" class="ai" disabled=${ideas.busy} onClick=${() => setBase('')}><${Icon} name="plus" />Make a new camera move</button></div>`;
   return html`<form class="newmove stack" onSubmit=${send}><${Head} as="h3" icon="ai">${base ? 'A variant' : 'A new camera move'}<//>
@@ -90,7 +90,7 @@ export function Tested({ ed, ideas, id, take, i }) {
         ${played && html`<video controls preload="metadata" src=${src}></video><p class="small soft">${t.filmed ? 'From this flight\'s own recording' : 'Recorded in the simulator'}${t.aircraft ? `, on the ${t.aircraft}` : ''}, from ${clock(t.t0 ?? 0)}.</p>`}
         ${played && t.ok === null && change === null && html`<div class="row"><button class="go" onClick=${() => judge('right')}><${Icon} name="check" />It looks right</button><button onClick=${() => setChange('')}><${Icon} name="ai" />Change it</button></div>`}
         ${played && t.ok !== null && html`<p class=${`small withicon ${ok ? 'good' : 'soft'}`} role="status"><${Icon} name=${ok ? 'done' : 'info'} /><span>${ok ? 'Tested, and you said it looks right.' : 'You asked for a change. This one stays out of the pack.'}</span></p>`}
-        ${change !== null && html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); judge('wrong'); ideas.ask('take', change, { base: id, shot: i, name: ed.scenario.shots[i].name }); setChange(null); scrollTo({ top: 0 }); }}>
+        ${change !== null && html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); judge('wrong'); ideas.ask('take', change, { base: id, shot: i, name: ed.scenario.shots[i].name }); setChange(null); toTop(); }}>
           <label class="f"><span>What should change?</span><textarea value=${change} onInput=${(e) => setChange(e.target.value)}></textarea></label>
           <div class="row"><button class="go" disabled=${!change.trim() || ideas.busy}><${Icon} name="ai" />Draw three</button><button type="button" onClick=${() => setChange(null)}><${Icon} name="close" />Cancel</button></div></form>`}
         <div class="row"><button class=${t ? '' : 'go'} disabled=${!!busy} onClick=${start}><${Icon} name=${t ? 'again' : 'play'} />${t ? 'Test it again' : 'Test it in the simulator'}</button>
