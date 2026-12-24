@@ -94,6 +94,18 @@ To share one in Shot Director's `cinematic-flight` pack, it has to be tested fir
    the one still open. It needs git, the GitHub CLI signed in, and Node.js, and never touches your checkout. Nothing is
    added without a passed test, and a move changed since has to be tested again.
 
+## Sounds
+
+A new flight comes with a short list of sounds: one music track and a few effects. The **Sounds** tab gives, for each,
+the words to search in the YouTube Audio Library, the filters, the length, and the shots it is for.
+
+1. Download into `in/media` in your flights folder (**Open the folder**), under the names YouTube gives.
+2. Choose the file and its licence on the sound's card, or **Do without it**.
+
+Filming doesn't wait. The Cut step asks about whatever is still missing, and the Music step fits the track to every
+cut and mixes the effects in. Without a track, it makes samples to pick from. The files stay for your later flights,
+and are never committed. Tracks that need no attribution are for videos on YouTube: Publish says which videos those are.
+
 ## Publish
 
 The **Publish** tab holds only what gets posted, from the `publish/` folder that the Cut step writes. Everything Claude
@@ -116,10 +128,10 @@ The app never changes the copy files, and it uploads nothing: you post.
 ## Free up space, start again
 
 - **Files, Free up space** deletes what a flight made, by kind: temporary files, edit working files, checks, logs, raw
-  footage, music, finished videos, camera moves, your saved flight, lessons, the conversation, or the whole flight.
+  footage, music, finished videos, camera moves, your saved flight, lessons, the conversation, or the whole flight. Downloaded sounds stay.
   What needs you or the simulator to make again is not ticked by default. Nothing is deleted while Claude works on the
   flight or the pilot flies it.
-- **Make it, Clear the flight plan** empties the story, scene, route or shots, and keeps the files. Undo brings them back.
+- **Make it, Clear the flight plan** empties the story, scene, route, shots or sounds, and keeps the files. Undo brings them back.
 - **Make it, Start this flight again from scratch** deletes everything the flight made and its conversation, so the
   steps start again from Invent. It keeps the plan and your saved flight unless you untick them.
 

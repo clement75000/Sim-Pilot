@@ -13,7 +13,7 @@ import time
 from . import claude, plan, skill, store, takes
 from .store import Refused
 
-STORY, SHOTS, ROUTE = ("story", "premise", "hook", "shorts", "axes"), ("shots", "story", "shorts"), ("legs", "shots", "story")
+STORY, SHOTS, ROUTE = ("story", "premise", "hook", "shorts", "axes"), ("shots", "story", "shorts", "sounds"), ("legs", "shots", "story", "sounds")
 SCENE = ("date", "time", "weather", "axes", "title", "aircraft", "start")
 KINDS = {  # kind: (what it may change, how many proposals, what is asked)
     "story": (STORY, 3, "Propose three different stories for this flight, each with question, answer, premise, hook, all five beats and two Shorts. Keep the shots the "
@@ -243,7 +243,7 @@ class Ideas:
             takes = [f"{k} ({t['sec']} s{', ground' if t['when'].get('onGround') else ', air' if 'onGround' in t['when'] else ''}): {t['description'] or t['title']}"[:160]
                      for k, t in self.app.takes(run).items()]
             parts.append("Takes that exist, use no others:\n" + "\n".join(takes) + '\nA shot is {"name","take","cue","delaySec","stable":true}, or from the pilot\'s seat '
-                         '{"name","sec","cue","head":{"aircraft","looks":[{"at","look":"panel|left|right|up|throttle","sec"}]}}. Beats and Shorts name shots by `name`.')
+                         '{"name","sec","cue","head":{"aircraft","looks":[{"at","look":"panel|left|right|up|throttle","sec"}]}}. Beats, Shorts and the `use` of `sounds` name shots by `name`: when one goes or changes its name, change those too.')
         parts += ["scenario.json now:\n" + json.dumps({k: v for k, v in sc.items() if k not in ("project", "pilot", "slug")}, ensure_ascii=False, separators=(",", ":")),
                   "What the app computed:\n" + json.dumps(facts, ensure_ascii=False, separators=(",", ":")),
                   ask.replace("{target}", str(shot.get("name")) if shot else ""), HOW.replace("{roots}", ", ".join(roots) if roots else "anything except project, pilot and slug"),

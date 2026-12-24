@@ -30,7 +30,7 @@ export const ft = (x) => Math.round(x).toLocaleString('en');
 export const title = (slug) => { const s = String(slug || 'Untitled').replace(/-/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 // Which section holds the thing a problem is about.
 export const tabOf = (at) =>
-  /^legs/.test(at) ? 'flight' : /^shots/.test(at) ? 'shots' : /^(start|title|aircraft|place|others)/.test(at) ? 'scene' : 'story';
+  /^legs/.test(at) ? 'flight' : /^shots/.test(at) ? 'shots' : /^sounds/.test(at) ? 'sounds' : /^(start|title|aircraft|place|others)/.test(at) ? 'scene' : 'story';
 
 /** The camera moves for a list, in groups: Shot Director's own first, then the rest as they come. */
 const FIRST = ['Only in this flight', 'Made here', 'Shot Director, on the ground', 'Shot Director, in the air', 'Shot Director, anywhere', 'Sequences', 'Large scale'];

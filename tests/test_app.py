@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers as h
-from simpilot import claude, ideas, plan, publish, server, skill, store
+from simpilot import claude, ideas, plan, publish, server, skill, sounds, store
 
 
 class Planning(unittest.TestCase):
@@ -53,6 +53,17 @@ class Planning(unittest.TestCase):
         s = h.scenario()
         s["legs"].insert(2, {"do": "hold", "sec": 200, "heading": 60, "alt_ft": 2200})
         self.assertIn("legs[2]", [p["at"] for p in h.assess(s)["problems"] if p["code"] == "terrain"])
+
+    @unittest.skipUnless(sounds.skill_sounds, "the skill found has no sounds.py yet")
+    def test_sounds(self):
+        s = h.scenario()
+        s["sounds"] = [{"id": "wind", "kind": "effect", "search": ["wind"], "use": [{"shot": "s1"}]}]
+        self.assertEqual(h.assess(s)["problems"], [])
+        s["sounds"].append({"id": "bell", "kind": "effect", "search": ["bell"], "use": [{"shot": "gone"}]})
+        self.assertEqual([(p["code"], p["at"]) for p in h.assess(s)["problems"]], [("sounds", "sounds[1]")])
+        self.assertTrue(h.assess({**s, "sounds": [{"id": ["x"]}, {}]})["problems"])
+        self.assertIn("sounds", plan.shape_error({**s, "sounds": {"wind": 1}}))
+        self.assertIn("sounds", plan.shape_error({**s, "sounds": ["wind"]}))
 
     def test_shots(self):
         s = h.scenario()
@@ -307,6 +318,53 @@ class Served(unittest.TestCase):
         self.assertIn("Bash(curl *)", allowed)
         self.assertNotIn("Bash(rm *)", allowed)  # never offered, so never allowed
         self.assertEqual(os.path.realpath(calls[0]["cwd"]), os.path.realpath(self.repo))
+
+    def put_sound(self, name, data=bytes(range(100))):
+        folder = os.path.join(self.repo, "in", "media")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(data)
+
+    @unittest.skipUnless(sounds.skill_sounds, "the skill found has no sounds.py yet")
+    def test_downloaded_sounds_are_listed_and_suggested(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        got = self.ask("GET", f"/api/sounds/{run}")[1]
+        self.assertEqual((got["supported"], got["files"], got["suggest"]), (True, [], {}))
+        now = self.ask("GET", f"/api/runs/{run}")[1]
+        sc = {**now["scenario"], "sounds": [{"id": "wind", "kind": "effect", "search": ["wind"], "use": []}]}
+        self.ask("PUT", f"/api/runs/{run}", {"scenario": sc, "base": now["version"]})
+        self.put_sound("Desert Wind.mp3")
+        self.put_sound("Pop.mp3")
+        self.put_sound("notes.txt")
+        got = self.ask("GET", f"/api/sounds/{run}")[1]
+        self.assertEqual((sorted(f["name"] for f in got["files"]), got["suggest"]), (["Desert Wind.mp3", "Pop.mp3"], {"wind": ["Desert Wind.mp3"]}))
+        self.assertEqual(self.ask("GET", "/api/sounds/nowhere")[0], 404)
+
+    def test_downloaded_sounds_play_and_nothing_else_does(self):
+        self.put_sound("Desert Wind.mp3")
+        self.put_sound("sounds.json")
+        status, raw, head = self.ask("GET", "/sounds/Desert%20Wind.mp3", Range="bytes=10-19")
+        self.assertEqual((status, raw, head["Content-Range"], head.get_content_type()), (206, bytes(range(10, 20)), "bytes 10-19/100", "audio/mpeg"))
+        os.makedirs(os.path.join(self.repo, "in", "media", "deep"))
+        for path in (os.path.join(self.repo, "secret.mp3"), os.path.join(self.repo, "in", "media", "deep", "a.mp3")):
+            with open(path, "wb") as f:
+                f.write(b"x")
+        for name in ("sounds.json", "../../secret.mp3", "..%2F..%2Fsecret.mp3", "..%5C..%5Csecret.mp3", "deep/a.mp3", "none.mp3", ""):
+            self.assertEqual(self.ask("GET", f"/sounds/{name}")[0], 404, name)
+        self.assertEqual(self.ask("GET", "/sounds/Desert%20Wind.mp3", Cookie=None)[0], 401)
+
+    def test_an_older_skill_has_no_sounds(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        old, sounds.skill_sounds = sounds.skill_sounds, None
+        try:
+            self.assertFalse(self.ask("GET", f"/api/sounds/{run}")[1]["supported"])
+        finally:
+            sounds.skill_sounds = old
+
+    def test_the_steps_speak_of_sounds(self):
+        for step in ("invent", "cut", "music"):
+            self.assertIn("`sounds`", claude.STEPS[step])
+        self.assertIn("make no samples", claude.STEPS["music"])
 
     def test_the_takes_a_flight_uses_go_with_it(self):
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
@@ -698,6 +756,7 @@ class OtherDevices(unittest.TestCase):
         status, body, _ = self.ask("GET", "/api/runs", remote=True)
         self.assertEqual((status, body.get("pair")), (401, True))
         self.assertEqual(self.ask("GET", "/files/x/a.md", remote=True)[0], 401)
+        self.assertEqual(self.ask("GET", "/sounds/a.mp3", remote=True)[0], 401)
         self.assertEqual(self.ask("GET", "/api/runs", remote=True, Host="evil.example")[0], 403)
         self.assertEqual(self.ask("POST", "/api/pair", {"code": code}, remote=True, Origin="http://evil.example")[0], 403)
         wrong = "000000" if code != "000000" else "111111"
@@ -716,6 +775,8 @@ class OtherDevices(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/lan", {"code": True}, remote=True, key=key)[0], 403)
         self.assertTrue(self.ask("GET", "/api/lan", remote=True, key=key)[1]["remote"])
         self.assertEqual(self.ask("POST", "/api/reveal/x", {"path": "a.mp4"}, remote=True, key=key)[0], 403)  # no folders opened from a tablet
+        self.assertEqual(self.ask("POST", "/api/sounds", {}, remote=True, key=key)[0], 403)
+        self.assertEqual(self.ask("GET", "/sounds/a.mp3", remote=True, key=key)[0], 404)  # it may listen
         # the computer sees it, and the key is not kept
         devices = self.ask("GET", "/api/lan")[1]["devices"]
         self.assertEqual([d["name"] for d in devices], ["iPad, Safari"])

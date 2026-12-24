@@ -123,11 +123,13 @@ const PARTS = [
     delete s.weather;
   }],
   ['route', 'Route', 'Every leg and waypoint', (s) => { s.legs = []; }],
-  ['shots', 'Shots', 'Every shot, and where the story and Shorts use them', (s) => {
+  ['shots', 'Shots', 'Every shot, and where the story, Shorts and sounds use them', (s) => {
     s.shots = [];
     for (const b of s.story?.beats ?? []) b.shots = [];
     for (const x of Array.isArray(s.shorts) ? s.shorts : []) if (x && typeof x === 'object') x.shots = [];
+    for (const x of Array.isArray(s.sounds) ? s.sounds : []) if (x && typeof x === 'object' && x.use) x.use = [];
   }],
+  ['sounds', 'Sounds', 'What to find in the Audio Library, and the files chosen. The files stay', (s) => { delete s.sounds; }],
 ];
 
 /** The plan back to empty, part by part. Files and the conversation stay; undo brings it back. */

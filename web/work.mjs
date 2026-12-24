@@ -11,11 +11,11 @@ import { useReader } from './reader.mjs';
 
 export const STEP_ICONS = { invent: 'ai', film: 'video', review: 'eye', cut: 'cut', music: 'music', finish: 'flag', ask: 'chat' };
 export const STEPS = [
-  ['invent', 'Invent', 'Writes the story, the route and the shots. Nothing is flown yet.', 'Invent the flight'],
+  ['invent', 'Invent', 'Writes the story, the route, the shots and the sounds to find. Nothing is flown yet.', 'Invent the flight'],
   ['film', 'Film', 'Saves your flight, sets the scene, then flies and films by itself. The simulator must be running with Shot Director. Hands off the controls, and keep this window off the filmed screen.', 'Film it'],
   ['review', 'Review', 'Looks at every shot and films the bad ones again, up to three tries.', 'Review the footage'],
   ['cut', 'Cut', 'Makes the video, at least two Shorts, thumbnails and the text to publish. They are laid out in Publish, ready to post.', 'Make the cut'],
-  ['music', 'Music', 'Makes a few samples. You listen and pick one, then it scores the film.', 'Make the music'],
+  ['music', 'Music', 'Fits the track you downloaded to every cut and mixes the sound effects in. Without a track, it makes a few samples and you pick one.', 'Make the music'],
   ['finish', 'Finish', 'Restores your own flight, keeps the lessons and the new camera moves.', 'Finish the run'],
 ];
 const NAMES = { ...Object.fromEntries(STEPS.map((s) => [s[0], s[3]])), ask: 'Your request' };
@@ -81,7 +81,7 @@ function Cards({ run, turn, find, send, locked }) {
 }
 
 /** `say`: the draft shared with the conversation. `docked`: the conversation is beside it, with its own box for the draft. */
-export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked, publish }) {
+export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked, publish, toFind, sounds }) {
   const [why, setWhy] = useState(''), [sending, setSending] = useState(false);
   if (!work) return html`<p class="loading">Looking at what was done</p>`;
   const last = work.turns.at(-1), busy = last?.busy, locked = busy || sending || !!work.elsewhere;
@@ -119,6 +119,7 @@ export function Work({ run, work, look, flush, ideas, ed, say, setSay, docked, p
       })}</ol></section>
     <div class="stack now">
       ${why && html`<p class="bad" role="alert">${why}</p>`}
+      ${toFind > 0 && !busy && next && next !== 'finish' && html`<div class="readypub row" role="status"><${Icon} name="music" /><div><b>${toFind} sound${toFind === 1 ? '' : 's'} to find</b><p class="small soft">${next === 'cut' || next === 'music' ? 'Add them, or do without them, before this step.' : 'You can film meanwhile. They are needed when the video is cut.'}</p></div><button type="button" class="push" onClick=${sounds}><${Icon} name="next" />Open Sounds</button></div>`}
       ${work.elsewhere && html`<p>Claude is working on another flight. <a href=${`#/${encodeURIComponent(work.elsewhere)}`}><${Icon} name="next" />Open it</a></p>`}
       ${!last && html`<p class="soft">Start with Invent, or plan the flight yourself in the other sections, with ideas from Claude where you want them, and only have it filmed.</p>`}
       ${last && html`<section id="turnnow" class="stack turnnow" aria-live="polite"><${Head} icon=${busy ? STEP_ICONS[last.step] ?? 'play' : last.stopped ? 'stop' : last.error ? 'alert' : last.question ? 'chat' : last.refused.length ? 'allow' : 'done'}>${busy ? `Working: ${NAMES[last.step].toLowerCase()}` : last.stopped ? 'Stopped' : last.error ? 'It did not work' : last.question ? last.question : last.refused.length ? 'Claude needs your permission to go on' : 'Done'}<//>

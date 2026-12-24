@@ -4,6 +4,7 @@ import { call, Editor } from './editor.mjs';
 import { Ask, Concepts, Ideas, useIdeas } from './ideas.mjs';
 import { Flight, Scene, Shots, Story } from './sections.mjs';
 import { CopyField, Head, Icon, loadRuns, Segments, setPref, Shell, toTop, useMedia, usePrefs, useRuns } from './shell.mjs';
+import { open as openSounds, Sounds, useSounds } from './sounds.mjs';
 import { Strip } from './strip.mjs';
 import { Meter, Usual } from './usage.mjs';
 import { Cleanup } from './clean.mjs';
@@ -57,7 +58,7 @@ function Runs() {
 
 // The timeline edits heights and shot times, so it sits above the tabs that do; also during a preview or a flight.
 const TIMELINE = ['flight', 'shots'];
-const TABS = [['work', 'Make it', 'play'], ['story', 'Story', 'story'], ['scene', 'Scene', 'scene'], ['flight', 'Flight', 'route'], ['shots', 'Shots', 'camera'], ['publish', 'Publish', 'flag'], ['files', 'Work files', 'folder', 'Files'], ['space', 'Space', 'trash']];
+const TABS = [['work', 'Make it', 'play', 'Make'], ['story', 'Story', 'story'], ['scene', 'Scene', 'scene'], ['flight', 'Flight', 'route'], ['shots', 'Shots', 'camera'], ['sounds', 'Sounds', 'music'], ['publish', 'Publish', 'flag'], ['files', 'Work files', 'folder', 'Files'], ['space', 'Space', 'trash']];
 const SAVED = { saved: 'Saved', waiting: 'Saving', saving: 'Saving', failed: 'Not saved, trying again', conflict: 'Not saved' };
 const SAVED_ICON = { saved: 'check', waiting: 'cloud', saving: 'cloud', failed: 'alert', conflict: 'alert' };
 
@@ -89,6 +90,7 @@ function Plan({ run }) {
   }, [run]);
   const [work, look] = useWork(run, () => { tick((n) => n + 1); ed?.lookOutside(); });
   const ideas = useIdeas(run, ed);
+  const [found, lookSounds] = useSounds(run, tab === 'sounds', `${work?.turns.length}:${!!work?.turns.at(-1)?.busy}`);
   useEffect(() => { // again after each request: Cut makes the kit
     let gone = false;
     call('GET', `publish/${encodeURIComponent(run)}`).then((k) => { if (!gone) setPost(k.ready ? toPost(k) : null); }, () => {});
@@ -104,9 +106,10 @@ function Plan({ run }) {
     if (m) select(m[1] === 'shots' ? { kind: 'shot', i: +m[2] } : { kind: 'leg', i: +m[2], ...(m[3] && { p: +m[3] }) }, true);
     else setTab(tabOf(p.at));
   };
+  const toFind = openSounds(ed.scenario, found);
   const r = ed.result, bad = r?.problems ?? [], shown = all ? bad : bad.slice(0, 3), heights = r?.heights;
   const known = r ? r.notes.length + (heights?.error ? 1 : 0) : 0;
-  const question = waiting(work), planning = !['work', 'publish', 'files', 'space'].includes(tab), busy = !!work?.turns.at(-1)?.busy;
+  const question = waiting(work), planning = !['work', 'sounds', 'publish', 'files', 'space'].includes(tab), busy = !!work?.turns.at(-1)?.busy;
   const flush = async () => { await ed.save(); if (ed.saved !== 'saved') throw new Error('Your changes are not saved yet. Settle that first, then send it again.'); };
   const ask = async (say) => { await flush(); await call('POST', `work/${encodeURIComponent(run)}`, { step: 'ask', say, allow: [] }); look(); setTab('work'); };
   const shownEd = preview ? { scenario: preview.scenario, result: preview.result, edit() {} } : ed;
@@ -122,7 +125,7 @@ function Plan({ run }) {
     ${ed.saved === 'conflict' && html`<div class="conflict row" role="alert"><${Icon} name="alert" /><p>This flight was changed outside the app, perhaps by Claude Code, while you had changes of your own.</p><button onClick=${() => ed.takeTheirs()}><${Icon} name="get" />Load that version</button><button onClick=${() => ed.keepMine()}><${Icon} name="check" />Keep mine</button></div>`}
     ${ed.offline && html`<div class="conflict bad row" role="alert"><${Icon} name="alert" /><p>${ed.offline}</p></div>`}
     ${preview && html`<div class="conflict row" role="status"><${Icon} name="eye" /><p>Preview: <b>${preview.title}</b>. Nothing is changed yet.</p><button onClick=${() => setPreview(null)}><${Icon} name="back" />Back to mine</button></div>`}
-    <div class="tabs" role="tablist">${TABS.map(([k, n, icon, short]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}><${Icon} name=${icon} /><span class="tl" data-t=${n} data-short=${short ? 'true' : undefined}>${n}</span>${short && html`<span class="tl short" data-t=${short}>${short}</span>`}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}${k === 'publish' && post?.places > 0 && html`<span class="n todo" title=${`${post.places} place${post.places === 1 ? '' : 's'} left to post${post.holes ? `, ${post.holes} placeholder${post.holes === 1 ? '' : 's'} to fill in` : ''}`} aria-label=${`${post.places} left to post`}>${post.places}</span>`}</button>`; })}</div>
+    <div class="tabs" role="tablist">${TABS.map(([k, n, icon, short]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}><${Icon} name=${icon} /><span class="tl" data-t=${n} data-short=${short ? 'true' : undefined}>${n}</span>${short && html`<span class="tl short" data-t=${short}>${short}</span>`}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}${k === 'sounds' && !c && toFind > 0 && html`<span class="n todo" aria-label=${`${toFind} to find`}>${toFind}</span>`}${k === 'publish' && post?.places > 0 && html`<span class="n todo" title=${`${post.places} place${post.places === 1 ? '' : 's'} left to post${post.holes ? `, ${post.holes} placeholder${post.holes === 1 ? '' : 's'} to fill in` : ''}`} aria-label=${`${post.places} left to post`}>${post.places}</span>`}</button>`; })}</div>
     ${question && tab !== 'work' && html`<div class="conflict row" role="status"><${Icon} name="chat" /><p>${question}</p><button onClick=${() => setTab('work')}><${Icon} name="chat" />Answer</button></div>`}
     ${(TIMELINE.includes(tab) || preview || ed.plane) && html`<${Strip} ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`}
     <${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />
@@ -135,7 +138,8 @@ function Plan({ run }) {
       ${know && known > 0 && html`<ul id="know" class="know small">${heights.error && html`<li>Ground heights can't be fetched now, so the hatched parts are not checked against the terrain. It tries again by itself.</li>`}${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul>`}</div>`}
     ${planning && v && html`<div class="verdict" role="status"><div class="row"><${Head} icon=${!v.ok ? 'alert' : skipped ? 'info' : 'done'}>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}<//><button class="push" onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}><${Icon} name="close" />Close</button></div>
       <ul>${v.problems.map((p) => html`<li>${p}</li>`)}${v.notes.map((n) => html`<li class="small">${n}</li>`)}</ul></div>`}
-    <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} say=${draft} setSay=${setDraft} docked=${wide && talk} publish=${() => setTab('publish')} />`
+    <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} say=${draft} setSay=${setDraft} docked=${wide && talk} publish=${() => setTab('publish')} toFind=${toFind} sounds=${() => setTab('sounds')} />`
+      : tab === 'sounds' ? html`<${Sounds} ed=${ed} found=${found} look=${lookSounds} select=${select} ask=${ask} busy=${busy || !!work?.elsewhere} />`
       : tab === 'publish' ? html`<${Publish} run=${run} when=${`${work?.turns.length}:${busy}`} ask=${ask} busy=${busy || !!work?.elsewhere} left=${setPost} />`
       : tab === 'files' ? html`<${Files} run=${run} work=${work} space=${() => setTab('space')} publish=${() => setTab('publish')} />`
       : tab === 'space' ? html`<${Cleanup} run=${run} look=${look} when=${`${work?.turns.length}:${work?.files.length}:${work?.files[0]?.at ?? ''}`} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>

@@ -327,12 +327,15 @@ export function reorder(sc, i, cues) {
   return to;
 }
 
+const soundUses = (sc) => (sc.sounds ?? []).flatMap((s) => (Array.isArray(s?.use) ? s.use.filter((u) => u) : []));
+
 export function renameShot(sc, i, name) {
   const old = sc.shots[i].name;
   sc.shots[i].name = name;
   if (!old || sc.shots.some((s) => s.name === old)) return;
   for (const part of [...(sc.story?.beats ?? []), ...(sc.shorts ?? [])])
     if (Array.isArray(part?.shots)) part.shots = part.shots.map((n) => (n === old ? name : n));
+  for (const u of soundUses(sc)) if (u.shot === old) u.shot = name;
 }
 
 export function removeShot(sc, i) {
@@ -340,6 +343,7 @@ export function removeShot(sc, i) {
   if (sc.shots.some((s) => s.name === name)) return;
   for (const part of [...(sc.story?.beats ?? []), ...(sc.shorts ?? [])])
     if (Array.isArray(part?.shots)) part.shots = part.shots.filter((n) => n !== name);
+  for (const s of sc.sounds ?? []) if (Array.isArray(s?.use)) s.use = s.use.filter((u) => u?.shot !== name);
 }
 
 export function setBeat(sc, name, beat, beats) {

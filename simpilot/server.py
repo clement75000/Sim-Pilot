@@ -20,13 +20,14 @@ import threading
 import time
 import urllib.parse
 
-from . import claude, ideas, lan, pack, plan, publish, skill, store, takes, tryout
+from . import claude, ideas, lan, pack, plan, publish, skill, sounds, store, takes, tryout
 from .store import Refused
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 TYPES = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".woff2": "font/woff2", ".txt": "text/plain", ".svg": "image/svg+xml"}
 # What a run's folder may show: nothing that a browser would run as a page.
 MEDIA = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".flac": "audio/flac",
+         ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg",
          ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".md": "text/plain", ".txt": "text/plain", ".srt": "text/plain"}
 TILES = "https://a.tile.opentopomap.org https://b.tile.opentopomap.org https://c.tile.opentopomap.org https://tile.openstreetmap.org"
 CSP = (f"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: {TILES}; media-src 'self'; "
@@ -516,7 +517,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise
             self.reply(200, {"ok": True, "name": device["name"]}, Set_Cookie=f"{name}={key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
             return True
-        if self.command == "GET" and not url.path.startswith(("/api/", "/files/")):
+        if self.command == "GET" and not url.path.startswith(("/api/", "/files/", "/sounds/")):
             self.page("/pair.html" if url.path == "/" else url.path)
             return True
         raise Refused(401, "This device is not paired with Sim Pilot. Open the address again to pair it.", pair=True)
@@ -542,6 +543,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(200, self.api(url.path[5:], query, body))
             elif self.command == "GET" and url.path.startswith("/files/"):
                 self.media(url.path[7:])
+            elif self.command == "GET" and url.path.startswith("/sounds/"):
+                self.sound(urllib.parse.unquote(url.path[8:]))
             elif self.command == "GET":
                 self.page(url.path)
             else:
@@ -655,6 +658,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("PUT", "publish", True):
                 app.runs.folder(run)
                 return {"posted": app.publishing.mark(run, body.get("piece"), body.get("place"), body.get("posted") is True, body.get("link"))}
+            case ("GET", "sounds", True):
+                return sounds.view(app.runs.repo, app.runs.read(run)[0])
+            case ("POST", "sounds", False) if self.remote:
+                raise Refused(403, "Only the computer that runs Sim Pilot can open its folders.")
+            case ("POST", "sounds", False):
+                return sounds.show(app.runs.repo)
             case ("POST", "reveal", True) if self.remote:
                 raise Refused(403, "Only the computer that runs Sim Pilot can open its folders.")
             case ("POST", "reveal", True):
@@ -708,6 +717,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         full, kind = os.path.realpath(os.path.join(root, name)), MEDIA.get(os.path.splitext(name)[1].lower())
         if not kind or not full.startswith(root + os.sep) or not os.path.isfile(full):
             raise Refused(404, "Not found.")
+        self.send_part(full, kind)
+
+    def sound(self, name):
+        """A sound the user downloaded for their flights."""
+        kind = MEDIA.get(os.path.splitext(name)[1].lower()) or ""
+        if not kind.startswith("audio/"):
+            raise Refused(404, "Not found.")
+        self.send_part(sounds.file(self.app.runs.repo, name), kind)
+
+    def send_part(self, full, kind):
         with open(full, "rb") as f:
             size = os.fstat(f.fileno()).st_size
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")

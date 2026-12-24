@@ -23,13 +23,19 @@ ALLOWED = ["Bash(python *)", "Bash(python3 *)", "Bash(py *)", "Bash(node *)", "B
            "Bash(mkdir *)", "Bash(cp *)", "Bash(cat *)", "Skill", "Read", "Glob", "Grep", "Edit", "Write", "WebSearch"]
 STEPS = {
     "invent": "Do step 1 and 2 of a run: invent a new scenario and make `scenario.py check` pass as far as it can here. {idea} "
+              "Write its `sounds` too: the music and effects to find in the YouTube Audio Library. The app lists them in its Sounds tab, so "
+              "only say how many there are. "
               "Don't load, fly or film anything yet.",
     "film": "The user approved the scenario as it is in the file. Do steps 3 to 6 of a run: back up the user's flight, set the scene, "
             "film and fly. Keep the scenario; if it can't be flown as it is, say why instead of rewriting the story.",
     "review": "Do step 7 of a run: review what was filmed, with contact sheets, and film the bad phases again, 3 tries at most.",
-    "cut": "Do step 8 of a run with the studio skill: the 16:9 video, at least two Shorts, thumbnails and copy. The music comes later.",
-    "music": "Do step 9 of a run with the music skill. If no sample was approved yet, make the samples, name their files, and ask which "
-             "one the user picks. Never pick for them.",
+    "cut": "First settle the sounds, step 7b of a run: match what is in `in/media` to the scenario's `sounds`. If one is still missing, or its "
+           "licence is not said, end your turn and ask: the user adds it in the Sounds tab, or does without it. Then do step 8 of a run with the "
+           "studio skill: the 16:9 video, at least two Shorts, thumbnails and copy. The music and the effects are mixed in later.",
+    "music": "Do step 9 of a run with the music skill. The music in the scenario's `sounds` that the user downloaded is their pick: fit it to every "
+             "cut, make no samples, and mix the effects in. Ask first about any sound still missing. Only when the music is skipped or was never "
+             "asked for: if no sample was approved yet, make the samples, name their files, and ask which one the user picks. Never pick for "
+             "them. The effects are mixed in all the same.",
     "finish": "Do steps 10 and 11 of a run: remember the scenario, restore the user's flight, write the lessons, and the take pack.",
 }
 # A cost limit ends Claude Code at once. That is never done while an aircraft may be flying.

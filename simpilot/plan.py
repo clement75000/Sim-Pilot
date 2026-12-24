@@ -448,6 +448,11 @@ def script_checks(scenario, past):
             at = f"story.beats[{beats[words[0]]}]"
         out.append(problem("story", at, text))
     out += [problem("shots", "shots", t) for t in SC.shot_problems(scenario)]
+    if hasattr(SC, "sound_problems"):  # a skill from before it asked for sounds has none
+        ids = {s["id"]: i for i, s in enumerate(scenario.get("sounds") or []) if isinstance(s.get("id"), str)}
+        for text in SC.sound_problems(scenario):
+            words = re.findall(r"^sound '([^']+)'", text)
+            out.append(problem("sounds", f"sounds[{ids[words[0]]}]" if words and words[0] in ids else "sounds", text[0].upper() + text[1:] + "."))
     for a in SC.AXES:
         if not (scenario.get("axes") or {}).get(a):
             out.append(problem("axes", f"axes.{a}", f"Say what the {a} is, so that the next scenario can differ."))
@@ -477,10 +482,10 @@ def shape_error(sc):
     """Why this can't be edited at all; None when it can."""
     if not isinstance(sc, dict):
         return "it is not a JSON object"
-    for k, kind in (("legs", list), ("shots", list), ("start", dict), ("place", dict), ("axes", dict), ("story", dict), ("shorts", list)):
+    for k, kind in (("legs", list), ("shots", list), ("start", dict), ("place", dict), ("axes", dict), ("story", dict), ("shorts", list), ("sounds", list)):
         if k in sc and not isinstance(sc[k], kind):
             return f"{k!r} should be {'a list' if kind is list else 'an object'}"
-    for k in ("legs", "shots"):
+    for k in ("legs", "shots", "sounds"):
         if not all(isinstance(x, dict) for x in sc.get(k, [])):
             return f"{k!r} should hold objects only"
     beats = (sc.get("story") or {}).get("beats") or []
