@@ -144,7 +144,7 @@ details summary{cursor:pointer;min-height:32px}
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
 button.stop:disabled{opacity:.65}
 /* What Claude made fills the pane; what it says stops where lines get too long to read. */
-.work .now :is(p,.say>*,.did){max-width:100ch}
+.work .now :is(p,.say>*,.did,.earlier){max-width:100ch}
 .say{white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Consolas,monospace;background:var(--mid);padding:10px}
 /* The steps as a route on a chart: green where it is flown, dashed magenta where it is still planned. */
 .steps{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:16px}
@@ -168,7 +168,13 @@ button.stop:disabled{opacity:.65}
 .steps li[data-running=true] .num{width:32px;height:32px;margin-left:-2px;margin-top:-2px;background:var(--bg);border-color:var(--mag);color:var(--mag);box-shadow:0 0 0 5px var(--magsoft)}
 .steps h3 .pulse{margin:0}
 .work .jump{justify-content:flex-start;border-color:var(--mag);background:var(--magsoft)}.work .jump>.icon:first-child{color:var(--mag)}.work .jump>.icon:last-child{margin-left:auto}
-.did{display:grid;gap:8px;padding:8px 0}.did .does{color:var(--soft);font-size:14px}.did .says{white-space:pre-wrap}
+/* What Claude did: its actions are quiet lines close together, what it said stands apart from them. Earlier requests: one block each. */
+.did{display:grid;gap:6px;padding-top:8px}.did>li,.earlier>li{display:grid;grid-template-columns:18px minmax(0,1fr);column-gap:12px}
+.did>li>.icon,.earlier>li>.icon{width:18px;height:18px;margin-top:3px;color:var(--soft)}.did>.does{color:var(--soft);font-size:14px;overflow-wrap:anywhere}.did>.does>.icon{width:16px;height:16px;margin:2px 1px 0}
+.did>.says{padding-block:10px}.did>.says>.icon{color:var(--mag)}
+.earlier>li{row-gap:10px;padding-block:20px;border-top:1px solid var(--line)}.earlier>li:last-child{padding-bottom:4px}.earlier>li>:not(.icon){grid-column:2}
+.turnhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}@media(max-width:560px){.turnhead .push{margin-left:0}}
+.asked{justify-self:start;background:var(--magsoft);border-radius:6px;padding:6px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .files{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}.file{margin:0}.file video,.file img{display:block;width:100%;max-height:320px;object-fit:contain;background:var(--low)}.file audio{width:100%}
 .file figcaption{font-size:14px;overflow-wrap:anywhere;padding-top:4px}.filesets{padding:20px 16px 48px;display:grid;gap:16px;align-content:start}.filesets .fold{padding:0}.filesets .foldbody{padding-bottom:20px}
 @media(max-width:560px){.steps{column-gap:12px}.steps li>button{padding-inline:12px}}
@@ -179,7 +185,12 @@ button.stop:disabled{opacity:.65}
 .ideas{padding:16px;border-bottom:1px solid var(--line);background:var(--low);display:grid;gap:12px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}
 .cards article{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;display:flex;flex-direction:column;gap:8px}.cards article[data-on=true]{border-color:var(--mag);box-shadow:inset 0 0 0 1px var(--mag)}
-.cards .foot{margin-top:auto;padding-top:4px}.cards dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}.cards dt{color:var(--soft);display:flex;align-items:center;gap:6px}.cards dt .icon{width:15px;height:15px}.cards dd{margin:0}
+.cards .foot{margin-top:auto;padding-top:4px}
+/* A concept: the pitch, then one ruled line per fact, then the choice. The parts start at the same height in cards side by side. */
+.concepts article{display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:0;padding:20px}.concepts article h3{font-size:18px;margin-bottom:8px}
+.concepts dl{margin:16px 0 0}.concepts dl>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.concepts dt{color:var(--soft);display:flex;align-items:center;gap:6px;align-self:start}.concepts dt .icon{width:15px;height:15px}.concepts dd{margin:0}
+.concepts .foot{border-top:1px solid var(--line);padding-top:16px}
 .wish input{flex:1 1 260px;width:auto}.concepts{padding:20px;background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--mag);border-radius:var(--r);box-shadow:var(--shadow)}
 .ask{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px}button.ai{border-color:var(--mag);color:var(--mag);background:var(--magsoft);font-weight:700}button.ai:disabled{border-color:var(--line);color:var(--soft)}
 .meter{font-size:14px;font-weight:400;gap:4px 16px;flex-wrap:wrap;box-shadow:none}

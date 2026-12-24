@@ -82,12 +82,14 @@ function Moves({ ideas, ed }) {
     <form class="row wish" onSubmit=${(e) => { e.preventDefault(); ideas.ask('take', wish, { ...ideas.target, again: true }); setWish(''); }}><input aria-label="What should it be like?" placeholder="Not quite? Say what it should be like" value=${wish} onInput=${(e) => setWish(e.target.value)} /><button><${Icon} name="again" />Ask again</button><${Usual} step="take" /></form></section>`;
 }
 
+const FACTS = [['pin', 'Where', (c) => `${c.place}${c.airport ? `, ${c.airport}` : ''}`], ['light', 'Light', (c) => c.light], ['info', 'Question', (c) => c.question], ['ai', 'New', (c) => c.different]];
+
 /** The front page: three concepts for the price of a small request, before the skill does the real work on one. */
 export function Concepts({ ideas, choose, busy }) {
   if (!ideas.kind) return null;
   return html`<section class="ideas concepts">${ideas.busy ? html`<${Working} ideas=${ideas} />` : html`
     <div class="row"><${Head} icon=${ideas.error ? 'alert' : 'ai'}>${ideas.error ? 'It did not work' : 'Which one shall we make?'}<//>${ideas.used && html`<span class="small soft">${usedText(ideas.used)}</span>`}<button class="push" onClick=${ideas.close}><${Icon} name="close" />Close</button></div>
     ${ideas.error && html`<p class="bad">${ideas.error}</p>`}
-    <div class="cards">${ideas.concepts.map((c) => html`<article><h3>${c.title}</h3><p>${c.pitch}</p><dl class="small"><dt><${Icon} name="pin" />Where</dt><dd>${c.place}${c.airport ? `, ${c.airport}` : ''}</dd><dt><${Icon} name="light" />Light</dt><dd>${c.light}</dd><dt><${Icon} name="info" />Question</dt><dd>${c.question}</dd><dt><${Icon} name="ai" />New</dt><dd>${c.different}</dd></dl>
+    <div class="cards">${ideas.concepts.map((c) => html`<article><h3>${c.title}</h3><p>${c.pitch}</p><dl class="small">${FACTS.map(([icon, name, of]) => html`<div><dt><${Icon} name=${icon} />${name}</dt><dd>${of(c)}</dd></div>`)}</dl>
       <div class="row foot"><button class="go" disabled=${busy} onClick=${() => choose(c)}><${Icon} name="next" />Make this one</button><${Usual} step="invent" /></div></article>`)}</div>`}</section>`;
 }
