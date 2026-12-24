@@ -113,7 +113,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .map{display:block;width:100%;height:min(560px,70vh);background:var(--low);touch-action:none;cursor:grab}
 .map.add{cursor:crosshair}.map .mk{cursor:move}.map text{paint-order:stroke;stroke:var(--bg);stroke-width:3px}
 .viewbar{grid-column:1/-1;display:flex;margin-bottom:-16px}.viewbar .segments label{min-height:40px}
-.body.flight[data-view=list],.body.flight[data-view=map]{grid-template-columns:minmax(0,1fr)}
+.body.split:is([data-view=list],[data-view=map],[data-view=details]){grid-template-columns:minmax(0,1fr)}
 .body.flight[data-view=map] .mapcol{position:static}.body.flight[data-view=map] .map{height:max(360px,calc(100dvh - var(--top) - 230px))}
 .mapcol{display:grid;gap:12px;align-content:start}.picked{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:grid;gap:8px;background:var(--bg)}p.picked{padding:10px 12px}
 .mapbar{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-bottom:1px solid var(--line)}.mapbar select{width:auto}
@@ -124,21 +124,21 @@ details summary{cursor:pointer;min-height:32px}
 /* Side by side, the page scrolls the strip away, then each column of a tab fills the view under the tabs and scrolls by itself. */
 @media(min-width:1001px) and (min-height:640px){
   main>.body{height:calc(100dvh - var(--top) - var(--tabs));padding-bottom:0;grid-template-rows:minmax(0,1fr);align-items:stretch}
-  main>.body.flight{grid-template-rows:auto minmax(0,1fr)}
+  main>.body.split{grid-template-rows:auto minmax(0,1fr)}
   main>.body>*{min-height:0;overflow-y:auto;align-content:start;padding:4px 8px 48px;margin:-4px -8px 0}
   main>.body>.viewbar{overflow:visible;padding:0;margin:0 0 -16px}
   main>.body .mapcol{position:static}}
 /* Side by side, the first column is a tinted pane, ruled off, out to the edges of the tab. */
-@media(min-width:1001px){.body:not(.flight){column-gap:32px}
-  main>.body:not(.flight)>:first-child{align-self:stretch;margin:-24px 0 -48px -16px;padding:24px 20px 48px 16px;background:var(--page);border-right:1px solid var(--line)}}
-@media(min-width:1001px) and (min-height:640px){main>.body:not(.flight)>:first-child{margin-bottom:0}}
-/* Flight, list and map: the view switch heads the list's pane, and the map takes the full height beside them. */
-@media(min-width:1001px){main>.body.flight[data-view=both]{gap:0 32px;grid-template-rows:auto minmax(0,1fr)}
-  main>.body.flight[data-view=both]>:not(.mapcol){grid-column:1;margin:0 0 0 -16px;padding:0 20px 48px 16px;background:var(--page);border-right:1px solid var(--line);align-self:stretch}
-  main>.body.flight[data-view=both]>.viewbar{margin-top:-24px;padding-block:24px 16px}
-  main>.body.flight[data-view=both]>.mapcol{grid-column:2;grid-row:1/-1}
-  main>.body.flight[data-view=both]>.stack{margin-bottom:-48px}}
-@media(min-width:1001px) and (min-height:640px){main>.body.flight[data-view=both]>.stack{margin-bottom:0}}
+@media(min-width:1001px){.body:not(.split){column-gap:32px}
+  main>.body:not(.split)>:first-child{align-self:stretch;margin:-24px 0 -48px -16px;padding:24px 20px 48px 16px;background:var(--page);border-right:1px solid var(--line)}}
+@media(min-width:1001px) and (min-height:640px){main>.body:not(.split)>:first-child{margin-bottom:0}}
+/* Flight and Shots, both columns: the view switch heads the list's pane, and the map or the details take the full height beside them. */
+@media(min-width:1001px){main>.body.split[data-view=both]{gap:0 32px;grid-template-rows:auto minmax(0,1fr)}
+  main>.body.split[data-view=both]>:not(.side){grid-column:1;margin:0 0 0 -16px;padding:0 20px 48px 16px;background:var(--page);border-right:1px solid var(--line);align-self:stretch}
+  main>.body.split[data-view=both]>.viewbar{margin-top:-24px;padding-block:24px 16px}
+  main>.body.split[data-view=both]>.side{grid-column:2;grid-row:1/-1}
+  main>.body.split[data-view=both]>.stack:not(.side){margin-bottom:-48px}}
+@media(min-width:1001px) and (min-height:640px){main>.body.split[data-view=both]>.stack:not(.side){margin-bottom:0}}
 @media(max-width:560px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.shotlist button.pick{grid-template-columns:76px minmax(0,1fr)}.shotlist .x{grid-column:2;font-weight:400}.tabs button{padding-inline:10px}.wps li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 /* work and files */
 button.stop{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#2b0a08);font-weight:700;min-height:56px;min-width:200px}
