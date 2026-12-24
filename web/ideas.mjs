@@ -9,7 +9,7 @@ import { Drawing } from './take.mjs';
 const THINKING = { story: 'Thinking of other stories', sharpen: 'Sharpening the story', scene: 'Thinking of light and weather', route: 'Drawing other routes', shots: 'Planning the shots',
   shot: 'Thinking of other shots', take: 'Drawing camera moves', fix: 'Working out a fix', critic: 'Watching it as a critic', concepts: 'Inventing three flights' };
 const HEAD = { story: 'Other stories', sharpen: 'A sharper story', scene: 'Other light and weather', route: 'Other routes', shots: 'A shot plan', shot: 'Other ideas for the shot', take: 'New camera moves', fix: 'Ways to fix it', critic: 'What a critic would change' };
-const PARTS = { legs: 'route', shots: 'shots', story: 'story', shorts: 'Shorts', axes: 'what makes it different', weather: 'weather', time: 'time', date: 'date', premise: 'premise', hook: 'hook', title: 'aircraft', aircraft: 'aircraft', start: 'start', place: 'place' };
+const PARTS = { legs: 'route', shots: 'shots', story: 'story', shorts: 'Shorts', sounds: 'sounds', axes: 'what makes it different', weather: 'weather', time: 'time', date: 'date', premise: 'premise', hook: 'hook', title: 'aircraft', aircraft: 'aircraft', start: 'start', place: 'place' };
 
 /** One request at a time per flight; `ed` null is the front page. Ideas are tried again whenever the plan changes. */
 export function useIdeas(run, ed) {

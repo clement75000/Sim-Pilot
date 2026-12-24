@@ -8,5 +8,8 @@ node_modules/
 # Flights and their videos, when this repository holds them
 out/
 
+# Music and sound effects downloaded for them: their licences don't let anyone pass them on
+/in/
+
 # The release build
 dist/

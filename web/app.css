@@ -440,3 +440,10 @@ mark.hole[data-filled=true]{background:var(--goodsoft);color:var(--good);font-we
 .drawing circle{stroke:var(--mag);stroke-width:1.5}.drawing circle.from{fill:var(--bg)}.drawing circle.to{fill:var(--mag)}.drawing text{font-size:9px;fill:var(--ink);font-weight:700}
 .drawing .key{grid-column:1/-1;margin:0}.drawing .key span{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--mag);margin:0 5px 0 0}.drawing .key .to{background:var(--mag);margin-left:10px}
 .newmove,.tested{border:1px solid var(--line);border-radius:var(--r);padding:16px;background:var(--page)}.tested video{width:100%;border-radius:var(--r);background:#000}
+
+/* Sounds */
+.body.sounds{grid-template-columns:minmax(0,1fr)}.sounds .stack{min-width:0}.sounds .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}.sounds article>.row{flex-wrap:nowrap}.sounds audio{width:100%}
+.sounds .terms{display:flex;flex-wrap:wrap;gap:6px}.sounds dl{align-items:baseline}.sounds dd{overflow-wrap:anywhere}.sounds article[data-state=skipped]{box-shadow:none;background:var(--page)}
+/* Nine tabs: tighter beside the conversation, smaller on a phone */
+@media(min-width:1280px) and (max-width:1599px){.workspace[data-talk=true] .tabs button{padding-left:9px;padding-right:9px}}
+@media(max-width:639px){.tabs button{font-size:12px;min-width:0;padding-left:0;padding-right:0}}
