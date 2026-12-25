@@ -37,5 +37,8 @@ jobs:
         run: |
           ./tests/start.ps1 -Shell powershell
           ./tests/start.ps1 -Shell pwsh
+          python -B packaging/build.py --out dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/hangar.ps1 -Zip (Get-ChildItem dist/sim-pilot-*-hangar.zip).FullName
         env:
           SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot

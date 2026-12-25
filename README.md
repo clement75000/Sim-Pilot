@@ -39,6 +39,9 @@ To release, set `__version__` in `simpilot/__init__.py`, merge, and push the tag
 workflow tests, builds with `installer/build.py`, checks every program in the zip is signed, tries an install and
 publishes the release. Run it by hand to get the zips as an artifact only.
 
+The release also holds `sim-pilot-<version>-hangar.zip`, which Hangar, a private installer, starts from `hangar.json`.
+Every push to `master` refreshes the same zip in the `dev-build` prerelease.
+
 ## Start from this folder
 
 You need Windows with the simulator for filming (planning works anywhere), Python 3.10 or later, and
