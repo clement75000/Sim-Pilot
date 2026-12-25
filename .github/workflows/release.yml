@@ -1,6 +1,7 @@
 # GitHub-hosted runners only: never register a self-hosted runner here.
 # Builds the release: installer/build.py makes the zip people download (the launcher, the app and the official
 # embeddable Python) and the app zip the launcher updates from.
+# packaging/build.py makes the zip Hangar installs.
 # - Run by hand: the zips are kept as a workflow artifact for 14 days, nothing is published.
 # - Push a tag v<version> matching simpilot/__init__.py: also published as the latest release.
 name: release
@@ -43,10 +44,17 @@ jobs:
           }
 
       - run: python -B installer/build.py --out dist
+      - run: python -B packaging/build.py --out dist
 
       - name: Check the zip as Windows runs it (signatures, then an install)
         shell: powershell
         run: ./tests/release.ps1 -Zip (Get-ChildItem dist/sim-pilot-*-win-x64.zip).FullName
+
+      - name: Check the zip Hangar installs
+        shell: powershell
+        run: ./tests/hangar.ps1 -Zip (Get-ChildItem dist/sim-pilot-*-hangar.zip).FullName
+        env:
+          SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

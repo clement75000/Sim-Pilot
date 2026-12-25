@@ -1,0 +1,53 @@
+# GitHub-hosted runners only: never register a self-hosted runner here.
+# Every push to master: the zip Hangar installs on its Development channel, always under the same tag, dev-build.
+name: dev-build
+on:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: dev-build
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write  # refreshes the dev-build prerelease
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: clement75000/Claude-Skills
+          path: Claude-Skills
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -B -m unittest discover -s tests
+        env:
+          SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot
+      - run: python -B packaging/build.py --out dist --name dev
+      - shell: powershell
+        run: ./tests/hangar.ps1 -Zip dist/sim-pilot-dev-hangar.zip
+        env:
+          SIM_PILOT_SKILL: ${{ github.workspace }}/Claude-Skills/plugins/media/skills/sim-pilot
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = "repos/$env:GITHUB_REPOSITORY"
+          $tag = gh api "$repo/git/matching-refs/tags/dev-build" --jq '.[] | select(.ref == "refs/tags/dev-build") | .ref'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not $tag) {
+            gh release create dev-build dist/sim-pilot-dev-hangar.zip --target $env:GITHUB_SHA --prerelease `
+              --title 'Development build' --notes 'The newest master, for the Development channel of Hangar. It may be broken.'
+            exit $LASTEXITCODE
+          }
+          gh release upload dev-build dist/sim-pilot-dev-hangar.zip --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh api -X PATCH "$repo/git/refs/tags/dev-build" -f sha=$env:GITHUB_SHA -F force=true --silent
+          exit $LASTEXITCODE

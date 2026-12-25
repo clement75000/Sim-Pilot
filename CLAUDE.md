@@ -21,6 +21,9 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   `core.py` installs, updates and checks what the app needs; `winapi.py` does shortcuts, the folder picker and the
   Settings, Apps entry with ctypes; `launcher.py` serves its window (`web/`) and starts the app. It ships no program
   of ours: only the official, signed embeddable Python, so Smart App Control lets it run. Keep it that way.
+- `hangar.json`, `packaging/build.py`: how Hangar (`clement75000/Hangar`, private) installs, starts and pairs the app, and the
+  zip it downloads. `release.yml` publishes it with a release, `dev-build.yml` on every push to `master`. Hangar reads
+  the `Open:` line and calls `/api/lan`: change them together with it.
 - `web/`: Preact and htm without a build step. `editor.mjs` is the state (undo, saving, conflicts).
   `take.mjs` draws, asks for and tests camera moves. `sounds.mjs` is the Sounds tab, `publish.mjs` the Publish tab; `reader.mjs` shows a Markdown file with Copy keys (`md.mjs` in copy mode).
 - `.claude/settings.json`: enables the skill (`media`) and the UI skills (`ui:design`, `ui:verify`) here, from the `claude-skills` marketplace.
