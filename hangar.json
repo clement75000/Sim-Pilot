@@ -6,7 +6,7 @@
   "asset": "sim-pilot-*-hangar.zip",
   "run": {
     "command": "python/python.exe",
-    "args": ["-B", "app.py", "--no-open", "--port", "{port}", "--repo", "{folder:flights}"],
+    "args": ["-B", "app.py", "--no-open", "--port", "{port}"],
     "cwd": "app",
     "env": { "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8" },
     "path": ["python"],
@@ -14,8 +14,5 @@
     "ready": { "output": "^Open:\\s+(http://127\\.0\\.0\\.1:\\S+)" }
   },
   "pairing": { "path": "/api/lan", "port": 4392 },
-  "folders": [
-    { "id": "flights", "label": "Flights folder", "help": "The folder whose out/media holds your flights." }
-  ],
   "needs": ["claude-code", "plugin:media@clement75000/Claude-Skills", "ffmpeg?", "node?", "gh?", "msfs?"]
 }

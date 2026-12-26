@@ -15,11 +15,9 @@ foreach ($p in $programs) {
 "signed: $($programs.Count) programs"
 
 $run = (Get-Content -LiteralPath (Join-Path $temp 'hangar.json') -Raw | ConvertFrom-Json).run
-$flights = Join-Path $temp 'my flights'
-New-Item -ItemType Directory $flights | Out-Null
 $env:SIM_PILOT_DATA = Join-Path $temp 'data'
 $env:PYTHONUNBUFFERED = '1'
-$arguments = $run.args | ForEach-Object { '"' + $_.Replace('{port}', "$($run.port)").Replace('{folder:flights}', $flights) + '"' }
+$arguments = $run.args | ForEach-Object { '"' + $_.Replace('{port}', "$($run.port)") + '"' }
 $out = Join-Path $temp 'out.txt'
 $app = Start-Process (Join-Path $temp $run.command) $arguments -WorkingDirectory (Join-Path $temp $run.cwd) -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
 try {
@@ -34,6 +32,11 @@ try {
     # What Hangar reads to pair a device.
     $view = (Invoke-WebRequest "$($url -replace '\?.*', '')api/lan" -UseBasicParsing -WebSession $session).Content | ConvertFrom-Json
     if ($null -eq $view.on -or $null -eq $view.devices) { throw "No pairing: $($view | ConvertTo-Json)" }
+    # The first start: the app asks for the flights folder itself.
+    $origin = ([uri]$url).GetLeftPart('Authority')
+    $flights = Join-Path $temp 'my flights'
+    $chosen = (Invoke-WebRequest "$origin/api/folder" -Method Put -Headers @{ Origin = $origin } -Body (@{ path = $flights } | ConvertTo-Json) -ContentType 'application/json' -UseBasicParsing -WebSession $session).Content | ConvertFrom-Json
+    if ($chosen.folder -ne (Join-Path $flights 'out\media')) { throw "Wrong flights folder: $($chosen.folder)" }
     'started: the page opens and devices can be paired'
 } finally {
     Stop-Process -Id $app.Id -ErrorAction SilentlyContinue

@@ -3,7 +3,7 @@
     python app.py [--repo <folder>] [--skill <folder>] [--port 4391] [--no-open]
 
 --repo   the repository whose out/media holds the runs, the one you use Claude Code in. The app
-         remembers it, so it is needed once. Settings, Files changes it too.
+         remembers it, so it is needed once. Without it the page asks. Settings, Files changes it too.
 --skill  the sim-pilot skill's folder, if the app doesn't find it (or set SIM_PILOT_SKILL).
 
 Ctrl+C stops the app. Your work is saved as you go.
@@ -46,11 +46,14 @@ def main():
     from simpilot import server, store
     last = store.remembered_repo(store.data_folder())
     repo = o.repo or last
-    if not repo or not os.path.isdir(repo):
-        sys.exit((f"{repo} is not a folder. " if repo else "") + "Say which repository holds the runs: python app.py --repo <folder>")
-    repo = os.path.abspath(repo)
-    if repo != last:
-        store.remember_repo(store.data_folder(), repo)
+    if o.repo and not os.path.isdir(o.repo):
+        sys.exit(f"{o.repo} is not a folder.")
+    if repo and os.path.isdir(repo):
+        repo = os.path.abspath(repo)
+        if repo != last:
+            store.remember_repo(store.data_folder(), repo)
+    else:
+        repo = None  # none chosen yet, or it is gone (a drive that isn't connected): the page asks
     try:
         app = server.App(repo, port=o.port)
     except OSError:  # taken, perhaps by another Sim Pilot: any free port will do
@@ -59,7 +62,7 @@ def main():
         claude = app.claude.program()[-1]
     except store.Refused:
         claude = "not found. You can plan by hand, but ideas and the steps need it: https://code.claude.com/docs"
-    print(f"Runs:  {app.runs.root}\nSkill: {skill.find()}\nClaude Code: {claude}\nOpen:  {app.url}", flush=True)
+    print(f"Runs:  {app.runs.root or "choose the folder in the page"}\nSkill: {skill.find()}\nClaude Code: {claude}\nOpen:  {app.url}", flush=True)
     if app.lan_http:
         where = ", ".join(app.lan_view()["addresses"]) or "no network found"
         print(f"Other devices: {where} (pair them under Settings, Other devices)", flush=True)

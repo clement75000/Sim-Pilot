@@ -278,6 +278,24 @@ class Served(unittest.TestCase):
         self.assertEqual(self.ask("PUT", "/api/folder", {"path": self.repo})[0], 200)
         self.assertEqual([r["id"] for r in self.ask("GET", "/api/runs")[1]["runs"]], [old])
 
+    def test_the_page_asks_for_the_folder_when_there_is_none(self):
+        gone = os.path.join(self.tmp.name, "gone")
+        for last in (None, gone):  # the first start, then a drive that isn't connected
+            if last:
+                store.remember_repo(self.data, last)
+            self.app.runs.use(None)
+            got = self.ask("GET", "/api/runs")[1]
+            self.assertEqual((got["runs"], got["folder"], got["missing"]), ([], None, last))
+            self.assertEqual(got["suggested"], last or os.path.join(os.path.expanduser("~"), "Sim Pilot"))
+            self.assertEqual(self.ask("GET", "/api/usage")[0], 200)
+            self.assertEqual(self.ask("GET", "/")[0], 200)
+            for method, path, body in (("POST", "/api/runs", {"name": "a"}), ("GET", "/api/runs/web", None), ("POST", "/api/ideas", {}),
+                                       ("GET", "/files/web/a.mp4", None), ("GET", "/sounds/a.mp3", None)):
+                self.assertEqual(self.ask(method, path, body)[0], 409, path)
+            self.assertFalse(os.path.exists(gone))
+            self.assertEqual(self.ask("PUT", "/api/folder", {"path": self.repo})[0], 200)
+            self.assertEqual(self.ask("POST", "/api/runs", {"name": f"After {last and 'the drive'}"})[0], 200)
+
     def test_plan_a_flight_by_hand(self):
         run = self.ask("POST", "/api/runs", {"name": "Out through Seefeld"})[1]["id"]
         self.assertEqual(self.ask("POST", "/api/runs", {"name": "out through seefeld!"})[0], 409)

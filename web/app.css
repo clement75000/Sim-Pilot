@@ -353,7 +353,7 @@ summary.withicon{display:list-item}summary.withicon>.icon{display:inline-block;w
 .badge .icon{width:14px;height:14px}
 /* copy keys */
 .copyfield{display:flex;gap:8px;align-items:stretch}.copyfield code.path{flex:1;display:flex;align-items:center}
-.empty .copyfield{width:100%}
+.empty .copyfield,.empty .folderfield{width:100%}
 .folderfield{display:grid;gap:8px;justify-items:start}.folderfield>*{width:100%}.folderfield>button{width:auto}.folderfield p{margin:0}.folderkeys{display:flex;gap:8px}
 button.copybtn[data-state=done]{color:var(--good);border-color:var(--good)}
 .codeblock{position:relative}.codeblock pre{padding-right:52px}

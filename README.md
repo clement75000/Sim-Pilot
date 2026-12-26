@@ -19,8 +19,8 @@ Claude Code does the work behind them, with your own account.
 other devices. It reads `hangar.json` to know how. Pick **Stable** for the latest release or **Development** for the newest
 commit on `master`.
 
-Sim Pilot keeps its settings and paired devices in `%LOCALAPPDATA%\sim-pilot`, and your flights in the folder you choose:
-neither goes when Hangar uninstalls it.
+Sim Pilot keeps its settings and paired devices in `%LOCALAPPDATA%\sim-pilot`, and your flights in the folder you choose
+in its page at the first start (later under **Settings, Files**). Neither goes when Hangar uninstalls it.
 
 Nothing in the zip Hangar downloads is a program of ours: it brings the official embeddable Python, signed by the Python
 Software Foundation, and the rest is Python and web files. Windows' Smart App Control blocks unsigned programs it doesn't

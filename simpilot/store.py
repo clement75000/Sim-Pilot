@@ -123,8 +123,9 @@ class Runs:
         self.use(repo)
 
     def use(self, repo):
-        self.repo = os.path.abspath(repo)
-        self.root = os.path.join(self.repo, "out", "media")
+        """Keeps the flights in this folder. None: not chosen yet, so there are none and the page asks."""
+        self.repo = os.path.abspath(repo) if repo else ""
+        self.root = os.path.join(self.repo, "out", "media") if repo else ""
         self.ledger = os.environ.get("MEDIA_LEDGER") or os.path.join(self.root, "scenarios.jsonl")
 
     def folder(self, run):
@@ -330,6 +331,11 @@ def remember_repo(folder, repo):
         settings = {}
     os.makedirs(folder, exist_ok=True)
     write_file(path, json.dumps({**(settings if isinstance(settings, dict) else {}), "repo": repo}).encode("utf-8"))
+
+
+def suggested_repo(folder):
+    """What the page proposes when no folder is in use: the last one, or a new one in the user's own folder."""
+    return remembered_repo(folder) or os.path.join(os.path.expanduser("~"), "Sim Pilot")
 
 
 def typed_repo(text):
