@@ -3,13 +3,12 @@
     python app.py [--repo <folder>] [--skill <folder>] [--port 4391] [--no-open]
 
 --repo   the repository whose out/media holds the runs, the one you use Claude Code in. The app
-         remembers it, so it is needed once.
+         remembers it, so it is needed once. Settings, Files changes it too.
 --skill  the sim-pilot skill's folder, if the app doesn't find it (or set SIM_PILOT_SKILL).
 
 Ctrl+C stops the app. Your work is saved as you go.
 """
 import argparse
-import json
 import os
 import sys
 import webbrowser
@@ -45,19 +44,13 @@ def main():
         if wrong:
             sys.exit(f"The skill could not be installed: {wrong}")
     from simpilot import server, store
-    memory = os.path.join(store.data_folder(), "settings.json")
-    try:
-        with open(memory, encoding="utf-8") as f:
-            last = json.load(f).get("repo")
-    except (OSError, ValueError, AttributeError):
-        last = None
+    last = store.remembered_repo(store.data_folder())
     repo = o.repo or last
     if not repo or not os.path.isdir(repo):
         sys.exit((f"{repo} is not a folder. " if repo else "") + "Say which repository holds the runs: python app.py --repo <folder>")
     repo = os.path.abspath(repo)
     if repo != last:
-        os.makedirs(os.path.dirname(memory), exist_ok=True)
-        store.write_file(memory, json.dumps({"repo": repo}).encode("utf-8"))
+        store.remember_repo(store.data_folder(), repo)
     try:
         app = server.App(repo, port=o.port)
     except OSError:  # taken, perhaps by another Sim Pilot: any free port will do

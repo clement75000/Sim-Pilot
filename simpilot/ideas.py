@@ -115,8 +115,14 @@ def index(text, top):
 class Ideas:
     def __init__(self, app):
         self.app, self.claude, self.lock = app, app.claude, threading.RLock()
-        self.folder = os.path.join(app.claude.folder, "ideas")
         self.judged = {}  # by log: the camera moves Shot Director's own code refuses
+
+    @property
+    def folder(self):
+        return os.path.join(self.claude.folder, "ideas")
+
+    def running(self):
+        return any(self.busy(r) for r in self.index())
 
     def index(self):
         try:

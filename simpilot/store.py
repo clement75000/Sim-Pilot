@@ -119,10 +119,13 @@ def slugify(text):
 
 class Runs:
     def __init__(self, repo):
+        self.lock = threading.Lock()
+        self.use(repo)
+
+    def use(self, repo):
         self.repo = os.path.abspath(repo)
         self.root = os.path.join(self.repo, "out", "media")
         self.ledger = os.environ.get("MEDIA_LEDGER") or os.path.join(self.root, "scenarios.jsonl")
-        self.lock = threading.Lock()
 
     def folder(self, run):
         """A run's folder; only a direct child of out/media."""
@@ -306,6 +309,46 @@ def blank():
 def data_folder():
     return os.environ.get("SIM_PILOT_DATA") or os.path.join(
         os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share"), "sim-pilot")
+
+
+def remembered_repo(folder):
+    """The folder whose out/media holds the runs, as last chosen, or None."""
+    try:
+        with open(os.path.join(folder, "settings.json"), encoding="utf-8") as f:
+            repo = json.load(f).get("repo")
+        return repo if isinstance(repo, str) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def remember_repo(folder, repo):
+    path = os.path.join(folder, "settings.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            settings = json.load(f)
+    except (OSError, ValueError):
+        settings = {}
+    os.makedirs(folder, exist_ok=True)
+    write_file(path, json.dumps({**(settings if isinstance(settings, dict) else {}), "repo": repo}).encode("utf-8"))
+
+
+def typed_repo(text):
+    """The folder the user typed, made if it isn't there. The runs always go to its out/media, where the skill
+    looks for them, so a path that already ends there means the folder above."""
+    text = str(text or "").strip().strip('"').strip()
+    if not text or "\0" in text or not os.path.isabs(text):
+        raise Refused(422, "Write the whole path of the folder, such as " + (r"D:\Flights." if os.name == "nt" else "/home/me/flights."))
+    path = os.path.normpath(text)
+    above, last = os.path.split(path)
+    if last.lower() == "media" and os.path.basename(above).lower() == "out":
+        path = os.path.dirname(above)
+    try:
+        os.makedirs(os.path.join(path, "out", "media"), exist_ok=True)
+        with tempfile.TemporaryFile(dir=os.path.join(path, "out", "media")):
+            pass
+    except OSError as e:
+        raise Refused(422, f"Flights can't be saved in {path}: {e.strerror or e}.") from None
+    return path
 
 
 def fetch_json(url, timeout=15):

@@ -262,10 +262,15 @@ def kill_tree(pid):
 class Claude:
     def __init__(self, runs, folder, command=None, checkout=None):
         self.runs, self.checkout = runs, checkout  # Shot Director's folder, for the skill's presets.mjs
-        name = hashlib.sha256(os.path.normcase(runs.repo).encode()).hexdigest()[:12]
-        self.data, self.folder = folder, os.path.join(folder, "work", name)
+        self.data = folder
         self.command = command or ([os.environ["SIM_PILOT_CLAUDE"]] if os.environ.get("SIM_PILOT_CLAUDE") else None)
         self.lock = threading.RLock()
+
+    @property
+    def folder(self):
+        """Where the conversations are kept: apart for each flights folder."""
+        name = hashlib.sha256(os.path.normcase(self.runs.repo).encode()).hexdigest()[:12]
+        return os.path.join(self.data, "work", name)
 
     # A run's work: {"session", "allowed", "turns": [{"step", "say", "log", "pid", "at", "stopped"}]} ------------
     def path(self, run):

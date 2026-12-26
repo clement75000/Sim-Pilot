@@ -99,6 +99,17 @@ class App:
         if self.lan.state["on"]:
             self.start_lan()
 
+    def use_repo(self, text):
+        """Keeps the flights in another folder from now on. The ones already made stay where they are."""
+        with self.claude.lock, self.tryouts.lock, self.ideas.lock:  # nothing starts meanwhile
+            if self.claude.running() or self.ideas.running():
+                raise Refused(409, "Claude is working. Change the folder when it is done.")
+            if self.tryouts.running() or self.claude.flown():
+                raise Refused(409, "The simulator is being used for a flight. Change the folder when it is done.")
+            repo = store.typed_repo(text)
+            store.remember_repo(self.claude.data, repo)
+            self.runs.use(repo)
+
     # Other devices -------------------------------------------------------------------------------------
     def start_lan(self):
         if self.lan_http:
@@ -571,7 +582,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("GET", "ping", False):  # the page's heartbeat: is the app still there?
                 return {"ok": True}
             case ("GET", "runs", False):
-                return {"runs": app.runs.list(), "history": app.runs.history(), "folder": app.runs.root}
+                return {"runs": app.runs.list(), "history": app.runs.history(), "folder": app.runs.root, "remote": self.remote}
+            case ("PUT", "folder", False) if self.remote:
+                raise Refused(403, "Only the computer that runs Sim Pilot can change its folders.")
+            case ("PUT", "folder", False):
+                app.use_repo(body.get("path"))
+                return {"folder": app.runs.root}
             case ("POST", "runs", False):
                 name = str(body.get("name") or "")
                 if body.get("invent"):  # Claude names the flight; the folder needs a name before that

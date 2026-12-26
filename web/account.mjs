@@ -3,7 +3,7 @@ import { html, useEffect, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { LAYERS } from './map.mjs';
 import { Num } from './parts.mjs';
-import { CopyField, Fold, Head, Icon, Segments, Shell, usePrefs, setPref, useRuns } from './shell.mjs';
+import { CopyField, Fold, Head, Icon, loadRuns, Segments, Shell, usePrefs, setPref, useRuns } from './shell.mjs';
 import { all, current, LIMITS, MODEL_NAMES, modelName, money, NAMES, refresh, share, sum, tell, tokens, useUsage, when } from './usage.mjs';
 import { title } from './words.mjs';
 
@@ -75,6 +75,22 @@ function Devices() {
 /** One setting: its name and help on the left, the control on the right; stacked on narrow screens. */
 const Row = ({ name, icon, help, children }) => html`<div class="setting"><div><h3 class=${icon ? 'ih' : ''}>${icon && html`<${Icon} name=${icon} />`}<span>${name}</span></h3>${help && html`<p class="small soft">${help}</p>`}</div><div class="control">${children}</div></div>`;
 
+/** Where the flights are saved. A paired device sees it; only the computer changes it. */
+function Folder({ data }) {
+  const [text, setText] = useState(null), [why, setWhy] = useState(''), [busy, setBusy] = useState(false);
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true); setWhy('');
+    try { await call('PUT', 'folder', { path: text }); await loadRuns(); setText(null); } catch (x) { setWhy(x.message); }
+    setBusy(false);
+  };
+  if (!data) return html`<span class="soft">Looking</span>`;
+  if (text === null) return html`<div class="folderfield"><${CopyField} text=${data.folder} label="Copy the folder" />${!data.remote && html`<button type="button" onClick=${() => setText(data.folder)}><${Icon} name="folder" />Change</button>`}</div>`;
+  return html`<form class="folderfield" onSubmit=${save}>
+    <input type="text" aria-label="Folder for the flights" autofocus spellcheck="false" autocomplete="off" value=${text} aria-invalid=${!!why} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Escape') { setText(null); setWhy(''); } }} />
+    ${why && html`<p class="bad small" role="alert">${why}</p>`}
+    <div class="folderkeys"><button type="submit" class="go" disabled=${busy || !text.trim()}>Save</button><button type="button" disabled=${busy} onClick=${() => { setText(null); setWhy(''); }}>Cancel</button></div></form>`;
+}
+
 export function Settings() {
   const d = useUsage(), prefs = usePrefs(), { data } = useRuns(), [why, setWhy] = useState('');
   const [map, setMap] = useState(() => { try { return localStorage.getItem('map') in LAYERS ? localStorage.getItem('map') : 'terrain'; } catch { return 'terrain'; } });
@@ -98,6 +114,6 @@ export function Settings() {
       <${Row} name="Background" icon="scene" help="The terrain and street maps load tiles from OpenTopoMap or OpenStreetMap. No map loads nothing."><select aria-label="Map background" value=${map} onChange=${(e) => { setMap(e.target.value); try { localStorage.setItem('map', e.target.value); } catch { /* only for this visit */ } }}>${Object.entries(LAYERS).map(([k, l]) => html`<option value=${k} selected=${k === map}>${l.name}</option>`)}</select><//></section>
     <${Devices} />
     <section class="panel"><${Head} icon="folder">Files<//>
-      <${Row} name="Flights are saved in" icon="folder" help="The sim-pilot skill in Claude Code finds them there too. To use another repository, start the app with -Repo.">${data ? html`<${CopyField} text=${data.folder} label="Copy the folder" />` : html`<span class="soft">Looking</span>`}<//></section>
+      <${Row} name="Flights are saved in" icon="folder" help="In out\\media of the folder you choose, where the sim-pilot skill in Claude Code finds them too. Changing it moves nothing: earlier flights, and the sounds in in\\media, stay in the old folder, and show again when you go back to it."><${Folder} data=${data} /><//></section>
   </div><//>`;
 }

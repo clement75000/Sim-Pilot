@@ -251,6 +251,33 @@ class Served(unittest.TestCase):
         for path in ("/../app.py", "/%2e%2e/app.py", "/files/..%2f..%2fx/a.md", "/api/runs/..%2f.."):
             self.assertEqual(self.ask("GET", path)[0], 404, path)
 
+    def test_the_flights_folder_can_be_changed(self):
+        old = self.ask("POST", "/api/runs", {"name": "Before"})[1]["id"]
+        os.makedirs(self.data, exist_ok=True)
+        with open(os.path.join(self.data, "settings.json"), "w") as f:
+            json.dump({"other": 1}, f)
+        new = os.path.join(self.tmp.name, "my flights")
+        for typed in (new, os.path.join(new, "out", "media"), f'"{new}"'):
+            self.assertEqual(self.ask("PUT", "/api/folder", {"path": typed})[:2], (200, {"folder": os.path.join(new, "out", "media")}))
+        with open(os.path.join(self.data, "settings.json")) as f:
+            self.assertEqual(json.load(f), {"other": 1, "repo": new})
+        self.assertEqual(self.ask("GET", "/api/runs")[1]["runs"], [])
+        made = self.ask("POST", "/api/runs", {"name": "After"})[1]["id"]
+        self.assertTrue(os.path.isfile(os.path.join(new, "out", "media", made, "scenario.json")))
+        self.assertTrue(os.path.isfile(os.path.join(self.repo, "out", "media", old, "scenario.json")))
+        blocked = os.path.join(self.tmp.name, "file")
+        open(blocked, "w").close()
+        for wrong in ("", "flights", blocked, None):
+            self.assertEqual(self.ask("PUT", "/api/folder", {"path": wrong})[0], 422, wrong)
+        self.app.claude.running = lambda: made
+        try:
+            self.assertEqual(self.ask("PUT", "/api/folder", {"path": self.repo})[0], 409)
+        finally:
+            del self.app.claude.running
+        self.assertEqual(self.app.runs.repo, new)
+        self.assertEqual(self.ask("PUT", "/api/folder", {"path": self.repo})[0], 200)
+        self.assertEqual([r["id"] for r in self.ask("GET", "/api/runs")[1]["runs"]], [old])
+
     def test_plan_a_flight_by_hand(self):
         run = self.ask("POST", "/api/runs", {"name": "Out through Seefeld"})[1]["id"]
         self.assertEqual(self.ask("POST", "/api/runs", {"name": "out through seefeld!"})[0], 409)
@@ -776,6 +803,7 @@ class OtherDevices(unittest.TestCase):
         self.assertTrue(self.ask("GET", "/api/lan", remote=True, key=key)[1]["remote"])
         self.assertEqual(self.ask("POST", "/api/reveal/x", {"path": "a.mp4"}, remote=True, key=key)[0], 403)  # no folders opened from a tablet
         self.assertEqual(self.ask("POST", "/api/sounds", {}, remote=True, key=key)[0], 403)
+        self.assertEqual(self.ask("PUT", "/api/folder", {"path": self.repo}, remote=True, key=key)[0], 403)
         self.assertEqual(self.ask("GET", "/sounds/a.mp3", remote=True, key=key)[0], 404)  # it may listen
         # the computer sees it, and the key is not kept
         devices = self.ask("GET", "/api/lan")[1]["devices"]
