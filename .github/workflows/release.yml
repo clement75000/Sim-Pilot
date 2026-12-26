@@ -63,4 +63,4 @@ jobs:
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           $notes = "Install or update it with Hangar, on its Stable channel."
-          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/* | ForEach-Object FullName) --title "Sim Pilot $version" --latest --notes $notes
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/* | ForEach-Object FullName) --title "Sim Pilot $version" --latest --notes $notes --generate-notes
