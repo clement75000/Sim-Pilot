@@ -1,8 +1,6 @@
 # GitHub-hosted runners only: never register a self-hosted runner here.
-# Builds the release: installer/build.py makes the zip people download (the launcher, the app and the official
-# embeddable Python) and the app zip the launcher updates from.
-# packaging/build.py makes the zip Hangar installs.
-# - Run by hand: the zips are kept as a workflow artifact for 14 days, nothing is published.
+# Builds the release: packaging/build.py makes the zip Hangar installs (the app and the official embeddable Python).
+# - Run by hand: the zip is kept as a workflow artifact for 14 days, nothing is published.
 # - Push a tag v<version> matching simpilot/__init__.py: also published as the latest release.
 name: release
 on:
@@ -43,12 +41,7 @@ jobs:
             exit 1
           }
 
-      - run: python -B installer/build.py --out dist
       - run: python -B packaging/build.py --out dist
-
-      - name: Check the zip as Windows runs it (signatures, then an install)
-        shell: powershell
-        run: ./tests/release.ps1 -Zip (Get-ChildItem dist/sim-pilot-*-win-x64.zip).FullName
 
       - name: Check the zip Hangar installs
         shell: powershell
@@ -69,11 +62,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          $notes = @"
-          **Download ``sim-pilot-$version-win-x64.zip``**, unzip it, and double-click **Sim Pilot.cmd**. The Sim Pilot launcher installs Sim Pilot for you only (no administrator rights), with a Start menu shortcut and an entry in Settings, Apps.
-
-          The launcher then checks what Sim Pilot needs (Claude Code, the sim-pilot skill, a flights folder, ffmpeg...) and fixes it, starts Sim Pilot, pairs your tablet or phone, updates Sim Pilot (Stable or Development) and removes it.
-
-          The zip holds no program of ours: only the official embeddable Python from python.org, signed by the Python Software Foundation, so Smart App Control lets it run. ``sim-pilot-app-$version.zip`` is what the launcher downloads to update, checked against ``SHA256SUMS``.
-          "@
+          $notes = "Install or update it with Hangar, on its Stable channel."
           gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/* | ForEach-Object FullName) --title "Sim Pilot $version" --latest --notes $notes

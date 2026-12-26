@@ -10,7 +10,7 @@ import zipfile
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# By path: installer/ has a build.py too.
+# By path: a `packaging` library may be installed.
 spec = importlib.util.spec_from_file_location("packaging_build", os.path.join(ROOT, "packaging", "build.py"))
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
@@ -39,7 +39,7 @@ class Package(unittest.TestCase):
         self.assertIn(run["command"], names)
         self.assertIn(f"{run['cwd']}/{run['args'][1]}", names)
         self.assertIn("app/web/index.html", names)
-        self.assertFalse([n for n in names if "__pycache__" in n or n.startswith("app/installer")])
+        self.assertFalse([n for n in names if "__pycache__" in n])
 
     def test_another_python_is_refused(self):
         with self.assertRaises(SystemExit):
