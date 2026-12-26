@@ -72,6 +72,11 @@ def recorded(path):
     return shots
 
 
+# What works before the flights have a folder: choosing it, and the settings.
+NO_FOLDER = {("GET", "/api/ping"), ("GET", "/api/runs"), ("PUT", "/api/folder"), ("GET", "/api/usage"), ("PUT", "/api/usage"),
+             ("GET", "/api/lan"), ("PUT", "/api/lan"), ("POST", "/api/lan")}
+
+
 class App:
     def __init__(self, repo, data=None, fetch=store.open_meteo, port=0, command=None, find=lan.addresses, library=None):
         folder = data or store.data_folder()
@@ -550,6 +555,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif not self.same(self.cookie()):
                 raise Refused(401, "Open the app with the address it printed when it started.")
             body = self.read_body()
+            if not self.app.runs.repo and url.path.startswith(("/api/", "/files/", "/sounds/")) and (self.command, url.path) not in NO_FOLDER:
+                raise Refused(409, "Choose the folder for the flights first.")
             if url.path.startswith("/api/"):
                 self.reply(200, self.api(url.path[5:], query, body))
             elif self.command == "GET" and url.path.startswith("/files/"):
@@ -582,6 +589,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("GET", "ping", False):  # the page's heartbeat: is the app still there?
                 return {"ok": True}
             case ("GET", "runs", False):
+                if not app.runs.repo:
+                    last = store.remembered_repo(app.claude.data)
+                    return {"runs": [], "history": [], "folder": None, "missing": last, "suggested": store.suggested_repo(app.claude.data), "remote": self.remote}
                 return {"runs": app.runs.list(), "history": app.runs.history(), "folder": app.runs.root, "remote": self.remote}
             case ("PUT", "folder", False) if self.remote:
                 raise Refused(403, "Only the computer that runs Sim Pilot can change its folders.")

@@ -75,20 +75,22 @@ function Devices() {
 /** One setting: its name and help on the left, the control on the right; stacked on narrow screens. */
 const Row = ({ name, icon, help, children }) => html`<div class="setting"><div><h3 class=${icon ? 'ih' : ''}>${icon && html`<${Icon} name=${icon} />`}<span>${name}</span></h3>${help && html`<p class="small soft">${help}</p>`}</div><div class="control">${children}</div></div>`;
 
-/** Where the flights are saved. A paired device sees it; only the computer changes it. */
-function Folder({ data }) {
+/** Where the flights are saved. A paired device sees it; only the computer changes it. Until one is chosen, it asks. */
+export function Folder({ data }) {
   const [text, setText] = useState(null), [why, setWhy] = useState(''), [busy, setBusy] = useState(false);
+  const first = !data?.folder, typed = text ?? data?.suggested ?? '';
   const save = async (e) => {
     e.preventDefault(); setBusy(true); setWhy('');
-    try { await call('PUT', 'folder', { path: text }); await loadRuns(); setText(null); } catch (x) { setWhy(x.message); }
+    try { await call('PUT', 'folder', { path: typed }); await loadRuns(); setText(null); } catch (x) { setWhy(x.message); }
     setBusy(false);
   };
   if (!data) return html`<span class="soft">Looking</span>`;
-  if (text === null) return html`<div class="folderfield"><${CopyField} text=${data.folder} label="Copy the folder" />${!data.remote && html`<button type="button" onClick=${() => setText(data.folder)}><${Icon} name="folder" />Change</button>`}</div>`;
+  if (first && data.remote) return html`<span class="soft">Not chosen yet. Choose it on the computer that runs Sim Pilot.</span>`;
+  if (!first && text === null) return html`<div class="folderfield"><${CopyField} text=${data.folder} label="Copy the folder" />${!data.remote && html`<button type="button" onClick=${() => setText(data.folder)}><${Icon} name="folder" />Change</button>`}</div>`;
   return html`<form class="folderfield" onSubmit=${save}>
-    <input type="text" aria-label="Folder for the flights" autofocus spellcheck="false" autocomplete="off" value=${text} aria-invalid=${!!why} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Escape') { setText(null); setWhy(''); } }} />
+    <input type="text" aria-label="Folder for the flights" autofocus spellcheck="false" autocomplete="off" value=${typed} aria-invalid=${!!why} onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Escape') { setText(null); setWhy(''); } }} />
     ${why && html`<p class="bad small" role="alert">${why}</p>`}
-    <div class="folderkeys"><button type="submit" class="go" disabled=${busy || !text.trim()}>Save</button><button type="button" disabled=${busy} onClick=${() => { setText(null); setWhy(''); }}>Cancel</button></div></form>`;
+    <div class="folderkeys"><button type="submit" class="go" disabled=${busy || !typed.trim()}>${first ? 'Keep flights here' : 'Save'}</button>${!first && html`<button type="button" disabled=${busy} onClick=${() => { setText(null); setWhy(''); }}>Cancel</button>`}</div></form>`;
 }
 
 export function Settings() {

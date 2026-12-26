@@ -1,5 +1,5 @@
 import { html, render, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
-import { Settings, Usage } from './account.mjs';
+import { Folder, Settings, Usage } from './account.mjs';
 import { call, Editor } from './editor.mjs';
 import { Ask, Concepts, Ideas, useIdeas } from './ideas.mjs';
 import { Flight, Scene, Shots, Story } from './sections.mjs';
@@ -147,12 +147,23 @@ function Plan({ run }) {
     ${talk && !wide && html`<button type="button" class="talkscrim" tabindex="-1" aria-hidden="true" onClick=${toggle}></button>`}</div><//>`;
 }
 
+/** Before anything else, the flights need a folder. */
+function First({ data }) {
+  useEffect(() => { document.title = 'Sim Pilot'; }, []);
+  return html`<${Shell} page="flights" crumbs=${[['Flights']]}><div class="page"><main class="panel empty"><${Head} as="h1" icon="folder">Where should your flights be kept?<//>
+      ${data.missing && html`<p class="bad" role="status">${data.missing} can't be found. If it is on a drive that isn't connected, connect it and keep the same folder.</p>`}
+      <p class="soft">If you use the sim-pilot skill in Claude Code, choose the folder you use it in: both then share the same flights. A folder that isn't there is made. You can change it later in Settings.</p>
+      <${Folder} data=${data} /></main></div><//>`;
+}
+
 function App() {
+  const { data } = useRuns();
   const read = () => { try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')); } catch { return ''; } };
   const [run, setRun] = useState(read);
   useEffect(() => { const on = () => { setRun(read()); toTop(); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
   if (location.hash === '#usage') return html`<${Usage} />`;
   if (location.hash === '#settings') return html`<${Settings} />`;
+  if (data && !data.folder) return html`<${First} data=${data} />`;
   return run ? html`<${Plan} key=${run} run=${run} />` : html`<${Runs} />`;
 }
 const root = document.getElementById('app');
