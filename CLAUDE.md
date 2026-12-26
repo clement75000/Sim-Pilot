@@ -19,7 +19,7 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   - `lan.py` pairs other devices on the local network (off by default); only the computer manages them.
 - `hangar.json`, `packaging/build.py`: how Hangar (`clement75000/Hangar`, private) installs, starts and pairs the app, and the
   zip it downloads. That zip holds no program of ours, only the official, signed embeddable Python, so Smart App Control
-  lets it run: keep it that way. `release.yml` publishes it with a release, `dev-build.yml` on every push to `master`. Hangar reads
+  lets it run: keep it that way. `release.yml` publishes a release when a new `__version__` reaches `master`, `dev-build.yml` on every push to `master`. Hangar reads
   the `Open:` line and calls `/api/lan`: change them together with it. It gives no flights folder: the page asks and
   the app remembers, since two places to choose it would overwrite each other.
 - `web/`: Preact and htm without a build step. `editor.mjs` is the state (undo, saving, conflicts).
