@@ -2,10 +2,11 @@
 
 ## Reporting a vulnerability
 
-This repository is private, so an issue is seen only by the people who have access to it. Open one, and say what you
-found, how to reproduce it and what an attacker could do with it. Never put a password, key or token in it.
+Report it privately: on this repository's **Security** tab, choose **Report a vulnerability**. Say what you found, how to
+reproduce it and what an attacker could do with it. Never open a public issue for it, and never put a password, key or
+token in a report.
 
-If the repository becomes public, turn on private vulnerability reporting first, and ask for that here instead.
+Fixes go into the newest version only.
 
 ## Scope
 
