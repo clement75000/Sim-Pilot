@@ -55,8 +55,8 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
 The first time, it asks which repository to keep the flights in (Enter for this one, where git ignores them), and the
-app remembers it. To choose another one, add
-`-Repo <folder>`. If the skill isn't found, add `-Skill <folder of the sim-pilot skill>`. The app opens in your browser,
+app remembers it. To choose another folder, change it under **Settings, Files**, or add
+`-Repo <folder>`. Flights already made stay in the old one. If the skill isn't found, add `-Skill <folder of the sim-pilot skill>`. The app opens in your browser,
 and Ctrl+C stops it. Once the repository is known, a double-click on `sim-pilot.cmd` starts the app too.
 
 On another system, planning works with:
