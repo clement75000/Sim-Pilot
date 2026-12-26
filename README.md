@@ -26,9 +26,9 @@ Nothing in the zip Hangar downloads is a program of ours: it brings the official
 Software Foundation, and the rest is Python and web files. Windows' Smart App Control blocks unsigned programs it doesn't
 know; it lets these run. Sim Pilot's steps use that Python too when the computer has no other.
 
-To release, set `__version__` in `simpilot/__init__.py`, merge, and push the tag `v<version>`: the **release** workflow
+To release, set `__version__` in `simpilot/__init__.py` and merge: the **release** workflow
 tests, builds with `packaging/build.py`, checks that every program in the zip is signed and that the app starts, and
-publishes the release. Run it by hand to get the zip as an artifact only. Every push to `master` refreshes the same zip in
+publishes the release with its tag. Run it by hand to get the zip as an artifact only. Every push to `master` refreshes the same zip in
 the `dev-build` prerelease.
 
 ## Start from this folder
