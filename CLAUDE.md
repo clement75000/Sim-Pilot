@@ -36,7 +36,7 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
 - `scenario.json` is shared with Claude Code: keep unknown keys, never overwrite a newer version.
 - A take leaves this computer only after its test: played to its end, then confirmed by the user (`Tryouts.passed`).
 - Never end Claude Code while the pilot flies, and never put a cost limit on a step that may fly.
-- No dependencies to install. Vendored files need a GPL-3.0-compatible licence, kept beside them.
+- No dependencies to install. Vendored files need a licence that allows use in an app that is not open source (MIT, Apache-2.0, OFL…, never GPL), kept beside them.
 - The page's CSP allows no inline script or style in HTML; set styles through DOM properties.
 - Costs of a continued session are running totals: take the difference (`claude.usage`).
 - Tests must not call the real Claude Code or the network, nor read this computer's Shot Director (`helpers.library`).
