@@ -1,6 +1,7 @@
 // The route on the relief, drawn with three.js: only loaded when the 3D view is first opened. It knows nothing
 // of the plan: it draws the lines, colours and heights it is given, and only when something changed.
 import { BufferAttribute, BufferGeometry, Color, ColorManagement, DoubleSide, Group, Line2, LinearSRGBColorSpace, LineGeometry, LineMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderMaterial, Vector3, WebGLRenderer } from './vendor/three.mjs';
+import { cameraAt, cameraLines, CRAFT } from './camera.mjs';
 
 ColorManagement.enabled = false; // the page's own colours, as they are
 
@@ -16,6 +17,30 @@ function frame(ground) {
   return { x: (lon) => (near(lon) - lon0) * mLon, z: (lat) => (lat0 - lat) * M_LAT };
 }
 
+/** A small high-winged aircraft, as large as a real one: x right, y up, z ahead, in metres. */
+function craftShape() {
+  const { wingspanM: w, lengthM: l, noseM: nose } = CRAFT, tail = nose - l, v = [];
+  // Between two four-cornered rings [x, low, high, z], and closed at both ends.
+  const hull = (a, b) => {
+    const ring = ([x, lo, hi, z]) => [[-x, lo, z], [x, lo, z], [x, hi, z], [-x, hi, z]], p = ring(a), q = ring(b), face = (...c) => v.push(...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]);
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; face(p[i], q[i], q[j], p[j]); }
+    face(...p);
+    face(...q);
+  };
+  hull([0.3, -0.35, 0.2, nose], [0.55, -0.6, 0.35, nose - 1.4]);
+  hull([0.55, -0.6, 0.35, nose - 1.4], [0.55, -0.6, 0.95, nose - 2.2]);
+  hull([0.55, -0.6, 0.95, nose - 2.2], [0.5, -0.5, 0.85, nose - 4.2]);
+  hull([0.5, -0.5, 0.85, nose - 4.2], [0.1, 0, 0.3, tail]);
+  hull([w / 2, 0.92, 1.06, nose - 1.9], [w / 2, 0.95, 1, nose - 3.4]); // the wing
+  hull([1.7, 0.15, 0.25, tail + 1.1], [1.7, 0.17, 0.2, tail]); // the tailplane
+  hull([0.05, 0.2, 0.5, tail + 1.6], [0.04, 0.2, 1.7, tail]); // the fin
+  hull([1.3, -1.2, -0.75, nose - 2.4], [1.3, -1.2, -0.75, nose - 2.45]); // the legs
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(v), 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 export class Scene3D {
   /** `moved` is called after each drawing, to put the names where their places are now. */
   constructor(canvas, moved) {
@@ -27,12 +52,14 @@ export class Scene3D {
     this.world = new Group(); // stretched upwards when heights are shown larger
     this.land = new Group();
     this.route = new Group();
-    this.world.add(this.land, this.route);
+    this.film = new Group(); // a shot: the aircraft, and its camera's path around it
+    this.world.add(this.land, this.route, this.film);
+    this.lens = new PerspectiveCamera(45, 16 / 9, 1, 2e5);
+    this.pane = null; // the element over which the camera's own picture is drawn
     this.scene.add(this.world);
     this.camera = new PerspectiveCamera(35, 1, 10, 1e6);
     this.look = { x: 0, y: 0, z: 0, az: 0, el: 38, dist: 30000 }; // az: the way the camera looks, from north
     this.w = this.h = 1;
-    this.lines = [];
     this.points = [];
     this.frame = 0;
   }
@@ -42,6 +69,7 @@ export class Scene3D {
     this.closed = true;
     this.empty(this.land);
     this.empty(this.route);
+    this.empty(this.film);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
@@ -66,8 +94,81 @@ export class Scene3D {
       this.frame = 0;
       this.place();
       this.renderer.render(this.scene, this.camera);
+      this.picture();
       this.moved();
     });
+  }
+
+  // A shot ------------------------------------------------------------------------------------------
+  /** `film`: {shot, take, t0, t1} as camera.mjs wants it, or null. After setRoute, whose path it follows. */
+  setShot(film, colors) {
+    this.empty(this.film);
+    this.view = null;
+    this.shot = film && this.path?.length ? { ...film, path: this.path, ground: (x, z) => this.heightAt(x, z) } : null;
+    if (!this.shot) { this.atShot = false; return this.draw(); }
+    this.sky = new Color(colors.page);
+    this.ways = cameraLines(this.shot).map((l) => l.map(([x, y, z]) => [-x, y, z])); // three.js has x on the other side
+    for (const l of this.ways) this.line(l, colors.ink, 4, false, 5, this.film);
+    this.craft = new Mesh(craftShape(), new ShaderMaterial({ side: DoubleSide,
+      vertexShader: 'varying vec3 vN;void main(){vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec3 vN;void main(){float l=dot(normalize(vN),normalize(vec3(-.6,.75,-.6)));gl_FragColor=vec4(vec3(.95,.96,.97)*clamp(.76+.3*l,.45,1.),1.);}' }));
+    this.film.add(this.craft);
+    this.moment(this.u ?? 0);
+  }
+
+  /** The shot at this moment of it, from 0 to 1. */
+  moment(u) {
+    this.u = u;
+    if (!this.shot) return;
+    const was = this.film.position.clone();
+    this.view = cameraAt(this.shot, u);
+    const { at, way } = this.flown(u);
+    this.film.position.set(...at);
+    this.film.rotation.y = Math.atan2(way[0], way[1]);
+    if (this.atShot && !this.still) { this.look.x += at[0] - was.x; this.look.y += (at[1] - was.y) * this.world.scale.y; this.look.z += at[2] - was.z; } // the view goes along
+    this.draw();
+  }
+
+  /** The aircraft at this moment of the shot. */
+  flown(u) { return cameraAt({ ...this.shot, shot: { head: {} } }, u).craft; }
+
+  /** About what the shot's camera sees, where `pane` is on the page: true heights, without the route. */
+  picture() {
+    if (!this.pane || !this.view || !this.ground) return;
+    const c = this.canvas.getBoundingClientRect(), p = this.pane.getBoundingClientRect(), x = p.left - c.left, y = c.bottom - p.bottom, r = this.renderer, tall = this.world.scale.y;
+    if (p.width < 2) return;
+    this.lens.aspect = p.width / p.height;
+    this.lens.position.set(...this.view.eye);
+    this.lens.lookAt(...this.view.to);
+    this.lens.updateProjectionMatrix();
+    const lines = this.film.children.filter((o) => o !== this.craft);
+    for (const o of [this.route, ...lines]) o.visible = false;
+    this.craft.visible = !this.view.inside;
+    this.world.scale.y = 1;
+    r.setScissorTest(true);
+    r.setScissor(x, y, p.width, p.height);
+    r.setViewport(x, y, p.width, p.height);
+    r.setClearColor(this.sky, 1);
+    r.render(this.scene, this.lens);
+    r.setClearColor(0, 0);
+    r.setViewport(0, 0, this.w, this.h);
+    r.setScissorTest(false);
+    this.world.scale.y = tall;
+    this.craft.visible = true;
+    for (const o of [this.route, ...lines]) o.visible = true;
+  }
+
+  /** Close to the aircraft and its camera, a little from behind. `left`: the pixels at the left edge that are covered. */
+  fitShot(left = 0) {
+    if (!this.shot) return;
+    const { at, way: [e, s] } = this.flown(this.u), take = this.shot.take, parts = this.shot.shot.head ? [] : take.shots;
+    this.still = parts.length > 0 && parts.every((p) => p.kind === 'fixed'); // a camera standing still: the aircraft passes it
+    this.film.updateMatrixWorld();
+    const pts = this.still ? Array.from({ length: 9 }, (_, i) => cameraAt(this.shot, i / 8)).flatMap((v) => [new Vector3(...v.eye), new Vector3(...v.craft.at)])
+      : [...this.ways.flat(), [12, 0, 0], [-12, 0, 0], [0, 3, 8], [0, -3, -12]].map((p) => { const [x, y, z] = p; return new Vector3(at[0] + s * x + e * z, at[1] + y, at[2] - e * x + s * z); });
+    this.fit((Math.atan2(e, -s) / RAD - 40 + 360) % 360, 28, pts, 30, left);
+    this.turned = this.atShot = true;
+    this.draw();
   }
 
   // The ground --------------------------------------------------------------------------------------
@@ -126,7 +227,6 @@ export class Scene3D {
    */
   setRoute({ samples, low, runways, marks }, colors) {
     this.empty(this.route);
-    this.lines = [];
     const f = this.at, point = (s) => [f.x(s.lon), s.alt_ft / FT, f.z(s.lat)];
     const mix = (a, b, k) => ({ lat: a.lat + (b.lat - a.lat) * k, lon: a.lon + (b.lon - a.lon) * k, alt_ft: a.alt_ft + (b.alt_ft - a.alt_ft) * k,
       ground_ft: a.ground_ft === null || b.ground_ft === null ? null : a.ground_ft + (b.ground_ft - a.ground_ft) * k });
@@ -143,7 +243,9 @@ export class Scene3D {
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(new Float32Array(v), 3));
       g.setIndex(n);
-      this.route.add(new Mesh(g, new MeshBasicMaterial({ color: new Color(color), transparent: true, opacity, side: DoubleSide, depthWrite: false })));
+      const m = new Mesh(g, new MeshBasicMaterial({ color: new Color(color), transparent: true, opacity, side: DoubleSide, depthWrite: false }));
+      m.curtain = true;
+      this.route.add(m);
     };
     if (samples.length > 1) {
       curtain(samples, colors.mag, 0.2);
@@ -165,9 +267,11 @@ export class Scene3D {
     if (!this.path?.length) return;
     const at = (s) => { const i = clamp(this.path.findIndex((p) => p.t >= s), 0, this.path.length - 1); return this.path[i < 0 ? this.path.length - 1 : i]; };
     const here = at(t), a = at(Math.max(0, t - 40)), b = at(t + 40);
+    this.left = 0;
     Object.assign(this.look, { x: here.x, y: here.y * this.world.scale.y, z: here.z, el: 16, dist: 5000 });
     if (a.x !== b.x || a.z !== b.z) this.look.az = (Math.atan2(b.x - a.x, a.z - b.z) / RAD + 360) % 360;
     this.turned = true;
+    this.atShot = false;
     this.draw();
   }
 
@@ -179,7 +283,7 @@ export class Scene3D {
   }
 
   /** A line of the same width at any distance. Behind a mountain it shows through, faint. */
-  line(points, color, width, dashed = false, order = 0) {
+  line(points, color, width, dashed = false, order = 0, group = this.route) {
     if (points.length < 2) return;
     const span = Math.hypot(...[0, 1, 2].map((k) => points.at(-1)[k] - points[0][k]));
     for (const behind of [true, false]) {
@@ -189,8 +293,7 @@ export class Scene3D {
       const l = new Line2(g, m);
       if (dashed) l.computeLineDistances();
       l.renderOrder = order + (behind ? 2 : 4);
-      this.route.add(l);
-      this.lines.push(m);
+      group.add(l);
     }
   }
 
@@ -205,39 +308,49 @@ export class Scene3D {
     const k = this.look, c = this.camera, el = k.el * RAD, az = k.az * RAD;
     const out = Math.cos(el) * k.dist;
     c.position.set(k.x - Math.sin(az) * out, k.y + Math.sin(el) * k.dist, k.z + Math.cos(az) * out);
-    if (this.ground) c.position.y = Math.max(c.position.y, this.heightAt(c.position.x, c.position.z) * this.world.scale.y + 80); // never under the ground
-    c.near = Math.max(5, k.dist / 200);
+    if (this.ground) c.position.y = Math.max(c.position.y, this.heightAt(c.position.x, c.position.z) * this.world.scale.y + Math.min(80, k.dist * 0.05)); // never under the ground
+    c.near = Math.max(1, k.dist / 200);
     c.far = k.dist * 20 + 2e5;
     c.up.set(Math.sin(az), 0.0001 + Math.cos(el), -Math.cos(az)).normalize(); // north stays up, straight from above too
     c.lookAt(k.x, k.y, k.z);
+    if (this.left) c.setViewOffset(this.w, this.h, -this.left / 2, 0, this.w, this.h); else c.clearViewOffset(); // the middle of what is free
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
-    for (const m of this.lines) m.resolution.set(this.w, this.h);
+    for (const o of this.route.children) if (o.curtain) o.visible = !this.atShot;
+    for (const o of [...this.route.children, ...this.film.children]) o.material.resolution?.set(this.w, this.h);
   }
 
   /** Where places are on the canvas now, in pixels; null behind the camera. */
   spots() {
-    return this.points.map((p) => {
-      const q = p.clone();
-      q.y *= this.world.scale.y;
-      q.project(this.camera);
-      return q.z > 1 || q.z < -1 ? null : { x: ((q.x + 1) / 2) * this.w, y: ((1 - q.y) / 2) * this.h };
-    });
+    return this.points.map((p) => this.spot(p));
+  }
+
+  spot(p) {
+    const q = p.clone();
+    q.y *= this.world.scale.y;
+    q.project(this.camera);
+    return q.z > 1 || q.z < -1 ? null : { x: ((q.x + 1) / 2) * this.w, y: ((1 - q.y) / 2) * this.h };
+  }
+
+  /** Where the shot's camera and the aircraft are on the canvas now. */
+  filmSpots() {
+    return this.view ? { eye: this.spot(new Vector3(...this.view.eye)), craft: this.spot(new Vector3(...this.view.craft.at)), inside: this.view.inside } : null;
   }
 
   /** The whole route, from this direction and height. */
-  fit(az = 0, el = this.h > this.w * 0.8 ? 50 : 38) {
-    if (!this.box?.length) return;
+  fit(az = 0, el = this.h > this.w * 0.8 ? 50 : 38, box = this.box, least = 500, left = 0) {
+    if (!box?.length) return;
     const up = this.world.scale.y, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    const pts = this.box.map((p) => new Vector3(p.x, p.y * up, p.z));
+    const pts = box.map((p) => new Vector3(p.x, p.y * up, p.z));
     for (const p of pts) [p.x, p.y, p.z].forEach((v, i) => { lo[i] = Math.min(lo[i], v); hi[i] = Math.max(hi[i], v); });
     Object.assign(this.look, { x: (lo[0] + hi[0]) / 2, y: (lo[1] + hi[1]) / 2, z: (lo[2] + hi[2]) / 2, az, el });
-    const room = Math.min(0.8, 1 - 110 / this.w), high = Math.min(0.8, 1 - 90 / this.h), v = new Vector3();
-    const inside = () => { this.place(); return pts.every((p) => { v.copy(p).project(this.camera); return v.z < 1 && Math.abs(v.x) < room && Math.abs(v.y) < high; }); };
-    let a = 500, b = 5e7; // the nearest distance that shows it all
+    this.left = left;
+    const side = left / this.w, room = left ? 1 - 70 / this.w - side : Math.min(0.8, 1 - 110 / this.w), high = Math.min(0.8, 1 - (left ? 60 : 90) / this.h), v = new Vector3();
+    const inside = () => { this.place(); return pts.every((p) => { v.copy(p).project(this.camera); return v.z < 1 && Math.abs(v.x - side) < room && Math.abs(v.y) < high; }); };
+    let a = least, b = 5e7; // the nearest distance that shows it all
     for (let i = 0; i < 24; i++) { const mid = Math.sqrt(a * b); this.look.dist = mid; if (inside()) b = mid; else a = mid; }
     this.look.dist = b;
-    this.turned = false;
+    this.turned = this.atShot = false;
     this.draw();
   }
 
@@ -260,7 +373,7 @@ export class Scene3D {
 
   zoom(k) {
     this.turned = true;
-    this.look.dist = clamp(this.look.dist * k, 400, 5e7);
+    this.look.dist = clamp(this.look.dist * k, this.shot ? 30 : 400, 5e7);
     this.draw();
   }
 }

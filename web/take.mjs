@@ -2,33 +2,13 @@
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { Pick } from './parts.mjs';
+import { trace } from './camera.mjs';
 import { Head, Icon, toTop } from './shell.mjs';
 import { Usual } from './usage.mjs';
 import { clock, moveGroups, needs } from './words.mjs';
 
 // The drawing ---------------------------------------------------------------------------------------
-const RAD = Math.PI / 180, VIEW = { captain: 'the captain\'s seat', 'first-officer': 'the first officer\'s seat', tail: 'the fin', belly: 'under the belly' };
-
-/** Where a shot's camera goes, [x right, y up, z ahead] in metres; null for one of the aircraft's own views. */
-export function trace(shot) {
-  if (shot.kind === 'orbit') {
-    const n = Math.max(2, Math.ceil(Math.abs(shot.toDeg - shot.fromDeg) / 6));
-    return Array.from({ length: n + 1 }, (_, i) => { const a = (shot.fromDeg + ((shot.toDeg - shot.fromDeg) * i) / n) * RAD; return [shot.radius * Math.sin(a), shot.height, shot.radius * Math.cos(a)]; });
-  }
-  if (shot.kind === 'path') { // Catmull-Rom, as Shot Director's evaluator
-    const k = shot.keys, out = [k[0]];
-    for (let i = 0; i < k.length - 1; i++) {
-      const [a, b, c, d] = [k[i - 1] ?? k[i], k[i], k[i + 1], k[i + 2] ?? k[i + 1]];
-      for (let s = 1; s <= 10; s++) { const t = s / 10; out.push([0, 1, 2].map((n) => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t * t + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t ** 3))); }
-    }
-    return out;
-  }
-  if (shot.kind === 'fixed') { // it stays; from the aircraft it slides back as far as it was ahead, and as far again
-    const { ahead, aheadSec = 0, side, up } = shot.anchor, z = ahead ?? aheadSec * 45;
-    return [[side, up, z], [side, up, -Math.max(20, z)]];
-  }
-  return null;
-}
+const VIEW = { captain: 'the captain\'s seat', 'first-officer': 'the first officer\'s seat', tail: 'the fin', belly: 'under the belly' };
 
 /** The camera's path from above and from the left, with the aircraft it was drawn on. */
 export function Drawing({ take }) {

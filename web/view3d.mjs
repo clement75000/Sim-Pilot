@@ -53,11 +53,13 @@ function useGround(places) {
 function palette(el) {
   const out = {}, probe = document.createElement('i');
   el.append(probe);
-  for (const k of ['low', 'mid', 'high', 'ink', 'line', 'mag', 'bad']) { probe.style.color = `var(--${k})`; out[k] = getComputedStyle(probe).color; }
+  for (const k of ['low', 'mid', 'high', 'ink', 'line', 'mag', 'bad', 'page']) { probe.style.color = `var(--${k})`; out[k] = getComputedStyle(probe).color; }
   probe.remove();
   return out;
 }
 
+// The width of the picture the shot's camera sees, as in the style sheet.
+const camWidth = (w) => Math.min(320, w * 0.45);
 const same = (a, b) => a?.kind === 'leg' && a.i === b.i && a.p === b.p;
 const target = (at) => { const m = /^legs\[(\d+)\](?:\.points\[(\d+)\])?/.exec(at); return m && { kind: 'leg', i: +m[1], ...(m[2] && { p: +m[2] }) }; };
 
@@ -76,12 +78,12 @@ let left = null;
 
 const Bare = ({ lead, corner, children }) => html`<div class="mapbox"><div class="mapbar">${lead}</div><div class="v3d"><div class="corner">${corner}</div><div class="v3dnote">${children}</div></div></div>`;
 
-function Drawn({ ed, sel, select, lead, corner, big }) {
+function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setClose: setAlong }) {
   const { samples, runways, problems, notes } = ed.result, sc = ed.scenario;
   const [box, w] = useWidth(), canvas = useRef(), scene = useRef(null), over = useRef();
   const [why, setWhy] = useState(''), [ready, setReady] = useState(false), [, moved] = useState(0), [tries, setTries] = useState(0);
   const prefs = usePrefs(), dark = useMedia('(prefers-color-scheme: dark)'), tall = !!prefs.tall3d;
-  const { ground, skip, share, error } = useGround(samples), [along, setAlong] = useState(false);
+  const { ground, skip, share, error } = useGround(samples);
 
   // The planned height where one is known: a waypoint may have none of its own.
   const plan = new Map(ed.result.waypoints.map((p) => [p.at, p.alt_ft]));
@@ -94,6 +96,9 @@ function Drawn({ ed, sel, select, lead, corner, big }) {
   // The moment of what is selected: of a waypoint, the worst one of a warning's place, or the start of a shot.
   const shot = sel?.kind === 'shot' && ed.result.shots[sel.i], shotT = shot ? shot.t0 ?? shot.want : null;
   const moment = shotT ?? ed.result.waypoints.find((p) => p.at === (sel?.p === undefined ? `legs[${sel?.i}]` : `legs[${sel.i}].points[${sel.p}]`))?.t ?? (sel?.kind === 'leg' ? ed.result.legs.find((l) => l.i === sel.i)?.t0 : null) ?? null;
+  // In the large view a selected shot is shown as its camera would film it, moment by moment.
+  const cam = big && shotT !== null ? { shot: sc.shots[sel.i], take: ed.library?.takes[sc.shots[sel.i]?.take]?.take, t0: shotT, t1: shotT + shot.sec } : null, camKey = JSON.stringify(cam);
+  const [u, setU] = useState(0), [playing, setPlaying] = useState(false), pane = useRef(null);
   const film = shotT === null ? [] : [{ ...near(shotT), name: sc.shots[sel.i]?.name ?? 'Shot' }];
   const route = { samples, runways, marks: [...marks, ...flags, ...film], low: low.flatMap(({ p, sure }) => p.spans.map(([from, to]) => ({ from, to, sure }))) };
 
@@ -109,7 +114,7 @@ function Drawn({ ed, sel, select, lead, corner, big }) {
       scene.current = mine;
       setReady(true);
     }, () => { if (!gone) setWhy('load'); });
-    return () => { gone = true; el.removeEventListener('webglcontextlost', lost); if (mine?.ground) left = { at: ed.run + placeKey.current, look: { ...mine.look }, turned: mine.turned }; mine?.close(); scene.current = null; setReady(false); };
+    return () => { gone = true; el.removeEventListener('webglcontextlost', lost); if (mine?.ground && !mine.atShot) left = { at: ed.run + placeKey.current, look: { ...mine.look }, turned: mine.turned }; mine?.close(); scene.current = null; setReady(false); };
   }, [tries]);
 
   const place = `${sc.place?.lat},${sc.place?.lon}`, shown = useRef(place), placeKey = useRef(place);
@@ -127,9 +132,25 @@ function Drawn({ ed, sel, select, lead, corner, big }) {
   // Another place altogether: show it, as the map does.
   useEffect(() => { if (ready && ground && shown.current !== place) { shown.current = place; scene.current.fit(); } }, [ground, place]);
   useEffect(() => { if (ready) scene.current.tall(tall ? 2 : 1); }, [tall]);
+  useEffect(() => { setU(0); setPlaying(false); }, [camKey]);
+  useEffect(() => { if (ready && scene.current.ground) { scene.current.u = u; scene.current.setShot(cam?.take || cam?.shot.head ? cam : null, palette(box.current)); } }, [camKey, shape, ready, ground, skip, prefs.theme, dark]);
+  useEffect(() => { if (ready) scene.current.moment(u); }, [u]);
+  useEffect(() => { if (ready && scene.current.pane !== pane.current) { scene.current.pane = pane.current; scene.current.draw(); } });
+  useEffect(() => {
+    if (!playing) return undefined;
+    let id = 0, last = null, at = u >= 1 ? 0 : u;
+    const step = (now) => {
+      at = Math.min(1, at + (last === null ? 0 : (now - last) / 1000 / (cam.t1 - cam.t0)));
+      last = now;
+      setU(at);
+      if (at < 1) id = requestAnimationFrame(step); else setPlaying(false);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
   // Along the route: from behind and above the path, at what is selected, and again at the next thing selected.
   const go = moment ?? flags[0]?.t ?? ed.result.waypoints[0]?.t ?? 0;
-  useEffect(() => { if (along && ready && scene.current.ground) scene.current.along(go); }, [along, go, ready, shape]);
+  useEffect(() => { if (along && ready && scene.current.ground) { if (scene.current.shot) scene.current.fitShot(camWidth(box.current.clientWidth) + 20); else scene.current.along(go); } }, [along, go, ready, !!ground, shape, camKey]);
   const free = () => { if (along) setAlong(false); };
 
   // One finger or the mouse turns it; two fingers, the right button or Shift slide it; the wheel and a pinch zoom.
@@ -164,19 +185,21 @@ function Drawn({ ed, sel, select, lead, corner, big }) {
   }, []);
 
   const live = ready && ground && scene.current?.ground, spots = live ? scene.current.spots() : [];
-  const inside = (q) => q && q.x > 4 && q.y > 4 && q.x < scene.current.w - 4 && q.y < scene.current.h - 4;
+  const card = live && scene.current.shot ? { w: camWidth(w), h: camWidth(w) * 0.5625 + 56 } : null; // the picture and its buttons
+  const inside = (q) => q && q.x > 4 && q.y > 4 && q.x < scene.current.w - 4 && q.y < scene.current.h - 4 && !(card && q.x < card.w + 16 && q.y > scene.current.h - card.h - 16);
   const dots = marks.map((m, i) => ({ ...m, ...spots[i], on: same(sel, m.sel), seen: live && inside(spots[i]) })).filter((m) => m.seen).sort((a, b) => b.on - a.on);
   const warn = flags.map((m, i) => ({ ...m, ...spots[marks.length + i], seen: live && inside(spots[marks.length + i]) })).filter((m) => m.seen);
   // Each warning at the first height, above its place or else below, where it covers no waypoint and no other warning.
   const tags = [];
   for (const m of warn) {
     const { w: W, h: H } = scene.current, ys = [-40, -72, -104, 40, 72, 104].map((d) => m.y + d), xs = [0, -92, 92].map((d) => Math.max(48, Math.min(W - 48, m.x + d)));
-    const open = ([x, y]) => y > 18 && y < H - 18 && !(x > W - 160 && y < 124) && !tags.some((o) => Math.abs(o.tx - x) < 90 && Math.abs(o.ty - y) < 32); // the corner has its buttons
+    const open = ([x, y]) => y > 18 && y < H - 18 && !(x > W - 160 && y < 124) && !(card && x < card.w + 56 && y > H - card.h - 32) && !tags.some((o) => Math.abs(o.tx - x) < 90 && Math.abs(o.ty - y) < 32); // the corner has its buttons
     const all = xs.flatMap((x) => ys.map((y) => [x, y])), best = all.find((q) => open(q) && !dots.some((d) => Math.abs(d.x - q[0]) < 56 && Math.abs(d.y - q[1]) < 26)) ?? all.find(open) ?? [xs[0], Math.max(20, ys[0])];
     tags.push({ ...m, tx: best[0], ty: best[1] });
   }
-  const names = placeNames(dots.map((m) => ({ x: m.x, y: m.y, name: m.name, always: m.on })), tags.map((t) => [t.tx - 44, t.ty - 14, t.tx + 44, t.ty + 14]));
-  const lastSpot = film.length ? spots[marks.length + flags.length] : null, seenShot = live && inside(lastSpot) ? lastSpot : null;
+  const names = placeNames(dots.map((m) => ({ x: m.x, y: m.y, name: m.name, always: m.on })), [...tags.map((t) => [t.tx - 44, t.ty - 14, t.tx + 44, t.ty + 14]), ...(card ? [[0, scene.current.h - card.h - 16, card.w + 16, scene.current.h]] : [])]);
+  const lastSpot = film.length ? spots[marks.length + flags.length] : null, seenShot = live && !card && inside(lastSpot) ? lastSpot : null;
+  const now3d = card && scene.current.filmSpots();
   const press = (f) => ({ onPointerDown: (e) => e.stopPropagation(), onClick: f, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } } });
   const az = scene.current?.look.az ?? 0, told = flags.filter((m) => same(sel, m.sel)), unsure = low.some((x) => !x.sure);
   const broken = { none: ['This browser can\'t show 3D', 'The map shows the same route. In the browser\'s settings, graphics acceleration may be turned off.'],
@@ -185,7 +208,7 @@ function Drawn({ ed, sel, select, lead, corner, big }) {
   return html`<div class="mapbox"><div class="mapbar bar3d">${lead}
       <button title="Whole route" disabled=${!live} onClick=${() => { free(); scene.current.fit(); }}><${Icon} name="fit" /><span class="most">Whole route</span></button>
       <button title="From above" disabled=${!live} onClick=${() => { free(); scene.current.fit(0, 90); }}><${Icon} name="map" /><span class="more">From above</span></button>
-      ${big && html`<button class=${`alongbtn ${along ? 'go' : ''}`} title="Along the route, at what is selected" aria-pressed=${along} disabled=${!live} onClick=${() => setAlong(!along)}><${Icon} name="plane" /><span class="more">Along the route</span></button>`}
+      ${big && html`<button class=${`alongbtn ${along ? 'go' : ''}`} title=${cam ? 'Close to the selected shot' : 'Along the route, at what is selected'} aria-pressed=${along} disabled=${!live} onClick=${() => setAlong(!along)}><${Icon} name="plane" /><span class="more">${cam ? 'Close to the shot' : 'Along the route'}</span></button>`}
       <button class=${`push ${tall ? 'go' : ''}`} aria-pressed=${tall} title="Show every height twice as tall" onClick=${() => setPref('tall3d', !tall)}>2×<span class="more">height</span></button>
       <button class="iconbtn" aria-label="Zoom out" title="Zoom out" disabled=${!live} onClick=${() => scene.current.zoom(1.5)}><${Icon} name="minus" /></button><button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${!live} onClick=${() => scene.current.zoom(1 / 1.5)}><${Icon} name="plus" /></button></div>
     <div class="v3d" ref=${box} data-w=${w}><canvas key=${tries} ref=${canvas} aria-hidden="true"></canvas>
@@ -193,11 +216,17 @@ function Drawn({ ed, sel, select, lead, corner, big }) {
         ${dots.map((m, i) => { const n = names[i]; return html`<g key=${m.at} class="pick3d" tabindex="0" role="button" aria-pressed=${m.on} aria-label=${`${m.name}, ${Math.round(m.alt_ft).toLocaleString()} feet`} ...${press(() => select(m.sel))}><title>${m.name}</title>
           <circle cx=${m.x} cy=${m.y} r="22" fill="transparent" /><path d=${`M${m.x} ${m.y - 9}l9 9l-9 9l-9-9z`} fill=${m.on ? 'var(--mag)' : 'var(--bg)'} stroke="var(--mag)" stroke-width="3" />${n && html`<text class="b" x=${n.x} y=${n.y} text-anchor=${n.anchor}>${m.name}</text>`}</g>`; })}
         ${seenShot && html`<g role="img" aria-label=${`Shot ${film[0].name} starts here`}><circle cx=${seenShot.x} cy=${seenShot.y} r="8" fill="var(--high)" stroke="var(--ink)" stroke-width="2.5" /><text x=${seenShot.x + 13} y=${seenShot.y + 22}>${film[0].name}, ${clock(shotT)}</text></g>`}
+        ${now3d && html`<g class="nowcam" role="img" aria-label="The camera and the aircraft at this moment">${inside(now3d.eye) && inside(now3d.craft) && !now3d.inside && html`<path d=${`M${now3d.eye.x} ${now3d.eye.y}L${now3d.craft.x} ${now3d.craft.y}`} stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4" />`}
+          ${inside(now3d.craft) && !now3d.inside && !(scene.current.atShot && !scene.current.still) && html`<path d=${`M${now3d.craft.x} ${now3d.craft.y - 6}l5 10h-10z`} fill="var(--mag)" stroke="var(--bg)" stroke-width="1.5" />`}
+          ${inside(now3d.eye) && html`<circle cx=${now3d.eye.x} cy=${now3d.eye.y} r="7" fill="var(--high)" stroke="var(--ink)" stroke-width="2.5" /><text x=${now3d.eye.x} y=${now3d.eye.y + 24} text-anchor="middle">Camera</text>`}</g>`}
         ${tags.map((t, i) => html`<path key=${`to${i}`} d=${`M${t.x} ${t.y}L${t.tx} ${t.ty}`} stroke="var(--bad)" stroke-width="2" />`)}
         ${tags.map((t, i) => html`<g key=${`low${i}`} class="pick3d low" tabindex="0" role="button" aria-label=${t.message} ...${press(() => t.sel && select(t.sel))}><title>${t.message}</title>
           <rect x=${t.tx - 44} y=${t.ty - 22} width="88" height="44" fill="transparent" /><rect x=${t.tx - 42} y=${t.ty - 13} width="84" height="26" rx="6" fill="var(--bg)" stroke="var(--bad)" stroke-width="2" /><text x=${t.tx} y=${t.ty + 5} text-anchor="middle">! Too low</text></g>`)}
       </svg>
       <div class="corner">${corner}${live && html`<button class="iconbtn north" aria-label="Turn north up" title="Turn north up" onClick=${() => scene.current.turn(-az, 0)}><svg viewBox="0 0 24 24" aria-hidden="true"><g transform=${`rotate(${(-az).toFixed(1)} 12 12)`}><path d="M12 2.5l4.5 9.5h-9z" fill="var(--ink)" /><path d="M12 21.5l4.5-9.5h-9z" fill="none" stroke="var(--ink)" stroke-width="1.5" /></g></svg><span aria-hidden="true">N</span></button>`}</div>
+      ${card && html`<div class="shotcam" role="group" aria-label="What the shot's camera sees"><div class="pane" ref=${pane} role="img" aria-label="About what the camera sees">${!now3d && html`<p class="small">This camera is a part of the aircraft: it can't be shown here.</p>`}</div>
+        <div><button class="iconbtn" aria-label=${playing ? 'Pause' : 'Play the shot'} title=${playing ? 'Pause' : 'Play the shot'} onClick=${() => setPlaying(!playing)}><${Icon} name=${playing ? 'pause' : 'play'} /></button>
+          <input type="range" min="0" max="1" step="0.01" value=${u} aria-label="Moment of the shot" aria-valuetext=${`${Math.round(u * shot.sec)} of ${Math.round(shot.sec)} seconds`} onInput=${(e) => { setPlaying(false); setU(+e.target.value); }} /><span class="small" aria-hidden="true">${Math.round(u * shot.sec)} s</span></div></div>`}
       ${broken ? html`<div class="v3dnote" role="status"><p><b>${broken[0]}</b></p><p class="soft">${broken[1]}</p>${why !== 'none' && html`<button onClick=${() => { drawn.current = null; setTries(tries + 1); }}>Try again</button>`}</div>`
         : !live && html`<div class="v3dnote" role="status"><p>${error ? html`<b>The ground heights can't be fetched now</b>` : 'Getting the ground heights'}</p>${error && html`<p class="soft">It tries again by itself. The map shows the same route.</p>`}</div>`}
       ${live && share < 1 && html`<p class="v3dstate small" role="status">${error ? 'Rough ground: the rest can\'t be fetched now' : 'Rough ground, details are coming'}</p>`}</div>

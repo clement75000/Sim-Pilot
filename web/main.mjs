@@ -67,14 +67,20 @@ function Plan({ run }) {
   const prefs = usePrefs(), wide = useMedia('(min-width: 1280px)'), [talkOpen, setTalkOpen] = useState(false), [know, setKnow] = useState(false);
   // The Flight tab's large view, and how far the page was scrolled before it.
   const [big, setBig] = useState(false), scrolled = useRef(0), enlarged = big && tab === 'flight';
-  const resize = (on) => {
-    const el = document.querySelector('.content');
+  // Close to what is selected; 3D although the map is what is usually shown; and whether it was opened from the Shots tab.
+  const [close, setClose] = useState(false), [deep, setDeep] = useState(false), fromShots = useRef(false);
+  const resize = (on, { shots = false, stay = false } = {}) => {
+    const el = document.querySelector('.content'), back = !on && fromShots.current && !stay;
     if (on) scrolled.current = el.scrollTop;
+    fromShots.current = on && shots;
+    if (shots) setTab('flight'); else if (back) setTab('shots');
+    setClose(shots);
+    setDeep(shots);
     setBig(on);
     setTalkOpen(false);
-    requestAnimationFrame(() => requestAnimationFrame(() => { el.scrollTop = on ? 0 : scrolled.current; document.querySelector('.sizebtn')?.focus({ preventScroll: true }); }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.scrollTop = on ? 0 : scrolled.current; document.querySelector(back ? '.see3d' : '.sizebtn')?.focus({ preventScroll: !back }); }));
   };
-  useEffect(() => { if (tab !== 'flight') setBig(false); }, [tab]);
+  useEffect(() => { if (tab !== 'flight') { setBig(false); setClose(false); setDeep(false); fromShots.current = false; } }, [tab]);
   useEffect(() => {
     if (!enlarged) return undefined;
     const esc = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) resize(false); };
@@ -129,7 +135,7 @@ function Plan({ run }) {
   const flush = async () => { await ed.save(); if (ed.saved !== 'saved') throw new Error('Your changes are not saved yet. Settle that first, then send it again.'); };
   const ask = async (say) => { await flush(); await call('POST', `work/${encodeURIComponent(run)}`, { step: 'ask', say, allow: [] }); look(); setTab('work'); };
   const shownEd = preview ? { scenario: preview.scenario, result: preview.result, edit() {} } : ed;
-  const large = { on: enlarged, toggle: () => resize(!enlarged), preview, shown: preview ? { ...shownEd, run: ed.run, film: ed.film, library: ed.library } : ed, toShots: () => setTab('shots'),
+  const large = { on: enlarged, toggle: (stay) => resize(!enlarged, { stay }), see: () => resize(true, { shots: true }), close, setClose, deep, flat: () => setDeep(false), preview, shown: preview ? { ...shownEd, run: ed.run, film: ed.film, library: ed.library } : ed, toShots: () => (fromShots.current ? resize(false) : setTab('shots')),
     strip: html`<${Strip} docked ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`, ideas: html`<${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />` };
   const Section = { story: Story, scene: Scene, flight: Flight, shots: Shots }[tab];
   const v = ed.verdict, skipped = v?.notes.some((n) => /not checked/.test(n));

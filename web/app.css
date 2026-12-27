@@ -145,6 +145,10 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 @container(max-width:860px){.large .bar3d .more{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 @container(max-width:560px){.large .bar3d .most{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 @container(max-width:440px){.bar3d .alongbtn{display:none}.bar3d{gap:4px}.bar3d .most{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.bar3d button{width:44px;padding:0}.bar3d .segments label{padding:0 9px}}
+.shotcam{position:absolute;z-index:1;left:8px;bottom:8px;width:min(320px,45%);border:2px solid var(--ink);border-radius:var(--r);overflow:hidden}.shotcam .pane{aspect-ratio:16/9;display:grid;place-items:center;text-align:center}
+.shotcam .pane p{margin:0;padding:8px;align-self:stretch;display:grid;align-items:center;background:var(--page)}.shotcam>div+div{display:flex;align-items:center;gap:6px;padding:4px 8px 4px 4px;background:var(--bg)}
+.shotcam .iconbtn{flex:none;border-color:transparent}.shotcam input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--mag)}
+@container(max-width:440px){.shotcam>div+div span{display:none}}
 .credit{font-size:13px;padding:4px 8px;color:var(--soft)}.credit a{color:inherit}
 .found button{box-shadow:none;font-weight:400;width:100%;justify-content:flex-start;text-align:left;border-color:var(--line);border-radius:0;margin-top:-1px}
 details summary{cursor:pointer;min-height:32px}
