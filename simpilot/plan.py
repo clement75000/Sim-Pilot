@@ -348,9 +348,13 @@ def fly_track(scenario, profile, airports):
 
 def terrain_problems(samples, heights, profile):
     """Too close to the ground, once per place. Beside a runway, half the height above the field is
-    enough, and the last 30 m are not judged: take-off and final are low on purpose."""
+    enough, and the last 30 m are not judged: take-off and final are low on purpose.
+
+    `t` is the worst moment, and `spans` every stretch that is too low, as [from, to] in seconds. A stretch
+    reaches halfway to the samples beside it that are high enough: where exactly it ends is not known."""
     floor, worst = profile["limits"]["min_agl_m"] + 40, {}  # the height data is coarse, as in scenario.py
-    for s, ground in zip(samples, heights):
+    spans, last = {}, None  # last: the number and the place of the sample before, when it was too low
+    for i, (s, ground) in enumerate(zip(samples, heights)):
         need = floor
         if ground is None or s["on_ground"]:
             continue
@@ -360,10 +364,19 @@ def terrain_problems(samples, heights, profile):
                 continue
             need = min(floor, above / 2)
         clear, key = s["alt_m"] - ground, (s["at"], s["name"])
-        if clear < need and clear - need < worst.get(key, (0,))[0]:
+        if clear >= need:
+            continue
+        if clear - need < worst.get(key, (0,))[0]:
             worst[key] = (clear - need, clear, need, s["t"])
-    return [problem("terrain", at, f"Near {name}, the path is {f'{-clear:.0f} m below the ground' if clear < 0 else f'only {clear:.0f} m above the ground'}. "
-                    f"It needs {need:.0f} m.", t) for (at, name), (_, clear, need, t) in worst.items()]
+        before, after = samples[max(i - 1, 0)]["t"], samples[min(i + 1, len(samples) - 1)]["t"]
+        end = round((s["t"] + after) / 2, 1)
+        if last == (i - 1, key):
+            spans[key][-1][1] = end
+        else:
+            spans.setdefault(key, []).append([round((before + s["t"]) / 2, 1), end])
+        last = (i, key)
+    return [{**problem("terrain", at, f"Near {name}, the path is {f'{-clear:.0f} m below the ground' if clear < 0 else f'only {clear:.0f} m above the ground'}. "
+                    f"It needs {need:.0f} m.", t), "spans": spans[at, name]} for (at, name), (_, clear, need, t) in worst.items()]
 
 
 def shot_times(scenario, track, takes, profile):

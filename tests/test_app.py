@@ -112,6 +112,28 @@ class Planning(unittest.TestCase):
         self.assertTrue(r["pending"])
         self.assertNotIn("terrain", h.codes(r))
 
+    def test_a_terrain_problem_says_from_when_to_when(self):
+        s = h.scenario()
+        s["legs"][1]["points"][1]["alt_ft"] = 3500
+        r = h.assess(s)
+        low = [p for p in r["problems"] if p["code"] == "terrain"]
+        self.assertTrue(low)
+        for p in low:
+            self.assertTrue(any(a <= p["t"] <= b for a, b in p["spans"]), p)  # the worst moment is in one
+            self.assertTrue(all(0 <= a < b <= r["seconds"] for a, b in p["spans"]), p)
+
+    def test_two_low_stretches_near_one_waypoint_stay_apart(self):
+        profile = {"limits": {"min_agl_m": 60}}  # 100 m with the margin
+        path = [{"t": 10.0 * i, "alt_m": 500, "field_m": None, "on_ground": False, "at": "legs[0]", "name": "Zirl"} for i in range(8)]
+        ground = [0, 450, 480, 0, None, 460, 0, 0]
+        p, = plan.terrain_problems(path, ground, profile)
+        self.assertEqual((p["t"], p["spans"]), (20.0, [[5.0, 25.0], [45.0, 55.0]]))
+        path[2]["name"] = "Telfs"  # another place: two problems, which meet
+        a, b = plan.terrain_problems(path, ground, profile)
+        self.assertEqual((a["spans"], b["spans"]), ([[5.0, 15.0], [45.0, 55.0]], [[15.0, 25.0]]))
+        p, = plan.terrain_problems(path[:2], ground, profile)  # nothing after it
+        self.assertEqual(p["spans"], [[5.0, 10.0]])
+
 
 class Publishing(unittest.TestCase):
     """The studio skill's publish/ folder, read into pieces and fields to paste. Its files are never changed."""
