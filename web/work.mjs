@@ -152,7 +152,8 @@ const at = (t) => new Date(t * 1000).toLocaleString(undefined, { weekday: 'short
 export function Talk({ run, work, look, flush, close, say, setSay }) {
   const [why, setWhy] = useState(''), [sending, setSending] = useState(false), end = useRef();
   const turns = work?.turns ?? [], last = turns.at(-1), busy = !!last?.busy, locked = busy || sending || !!work?.elsewhere;
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [turns.length, last?.steps.length, busy]);
+  // The list alone: scrollIntoView would move the page too.
+  useEffect(() => { const list = end.current?.parentElement; if (list) list.scrollTop = list.scrollHeight; }, [turns.length, last?.steps.length, busy]);
   useEffect(() => { const esc = (e) => { if (e.key === 'Escape' && matchMedia('(max-width: 1279px)').matches) close(); }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc); }, [close]);
   const send = async (e) => {
     e.preventDefault();
