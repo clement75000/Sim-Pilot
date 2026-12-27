@@ -154,8 +154,27 @@ export class Scene3D {
       const pts = Array.from({ length: 7 }, (_, i) => { const x = f.x(k.a[1]) + ((f.x(k.b[1]) - f.x(k.a[1])) * i) / 6, z = f.z(k.a[0]) + ((f.z(k.b[0]) - f.z(k.a[0])) * i) / 6; return [x, this.heightAt(x, z) + 12, z]; });
       this.line(pts, colors.ink, 6, k.guess);
     }
+    this.path = samples.map((s) => { const [x, y, z] = point(s); return { t: s.t, x, y, z }; });
     this.points = marks.map((m) => new Vector3(...point(m)));
     this.box = samples.length ? samples.map((s) => new Vector3(...point(s))) : this.points;
+    this.draw();
+  }
+
+  /** From behind and above the path at this moment, looking where it goes. */
+  along(t) {
+    if (!this.path?.length) return;
+    const at = (s) => { const i = clamp(this.path.findIndex((p) => p.t >= s), 0, this.path.length - 1); return this.path[i < 0 ? this.path.length - 1 : i]; };
+    const here = at(t), a = at(Math.max(0, t - 40)), b = at(t + 40);
+    Object.assign(this.look, { x: here.x, y: here.y * this.world.scale.y, z: here.z, el: 16, dist: 5000 });
+    if (a.x !== b.x || a.z !== b.z) this.look.az = (Math.atan2(b.x - a.x, a.z - b.z) / RAD + 360) % 360;
+    this.turned = true;
+    this.draw();
+  }
+
+  /** The camera as it was left. */
+  back(look) {
+    Object.assign(this.look, look);
+    this.turned = true;
     this.draw();
   }
 
@@ -218,10 +237,12 @@ export class Scene3D {
     let a = 500, b = 5e7; // the nearest distance that shows it all
     for (let i = 0; i < 24; i++) { const mid = Math.sqrt(a * b); this.look.dist = mid; if (inside()) b = mid; else a = mid; }
     this.look.dist = b;
+    this.turned = false;
     this.draw();
   }
 
   turn(dx, dy) {
+    this.turned = true;
     this.look.az = (((this.look.az + dx) % 360) + 360) % 360;
     this.look.el = clamp(this.look.el + dy, 5, 90);
     this.draw();
@@ -229,6 +250,7 @@ export class Scene3D {
 
   /** Slides the ground by this many pixels. */
   slide(dx, dy) {
+    this.turned = true;
     const m = (2 * this.look.dist * Math.tan((this.camera.fov / 2) * RAD)) / this.h, az = this.look.az * RAD, far = (dy * m) / Math.max(Math.sin(this.look.el * RAD), 0.35);
     this.look.x += -dx * m * Math.cos(az) + far * Math.sin(az);
     this.look.z += -dx * m * Math.sin(az) - far * Math.cos(az);
@@ -237,6 +259,7 @@ export class Scene3D {
   }
 
   zoom(k) {
+    this.turned = true;
     this.look.dist = clamp(this.look.dist * k, 400, 5e7);
     this.draw();
   }

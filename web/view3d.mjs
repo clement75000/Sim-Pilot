@@ -4,6 +4,7 @@ import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
 import { placeNames } from './map.mjs';
 import { useWidth } from './parts.mjs';
+import { clock } from './words.mjs';
 import { Icon, setPref, useMedia, usePrefs } from './shell.mjs';
 
 /** The box the route is in, as the server wants it; across the 180° line, west is more than east. */
@@ -64,20 +65,23 @@ export function View3D(props) {
   const [anyway, setAnyway] = useState(false), filming = !!props.ed.film?.now;
   useEffect(() => { if (!filming) setAnyway(false); }, [filming]);
   // Drawing would take the graphics card away from the simulator.
-  if (filming && !anyway) return html`<${Bare} lead=${props.lead}><p><b>3D is paused while the flight is filmed</b></p><p class="soft">The simulator needs the graphics card. The map shows where the aircraft is.</p>
+  if (filming && !anyway) return html`<${Bare} ...${props}><p><b>3D is paused while the flight is filmed</b></p><p class="soft">The simulator needs the graphics card. The map shows where the aircraft is.</p>
     <button onClick=${() => setAnyway(true)}>Show 3D anyway</button><//>`;
-  if (!props.ed.result?.samples?.length) return html`<${Bare} lead=${props.lead}><p class="soft">${!props.ed.result ? 'Working out the flight.' : 'The route appears here once every leg is complete.'}</p><//>`;
+  if (!props.ed.result?.samples?.length) return html`<${Bare} ...${props}><p class="soft">${!props.ed.result ? 'Working out the flight.' : 'The route appears here once every leg is complete.'}</p><//>`;
   return html`<${Drawn} ...${props} />`;
 }
 
-const Bare = ({ lead, children }) => html`<div class="mapbox"><div class="mapbar">${lead}</div><div class="v3d"><div class="v3dnote">${children}</div></div></div>`;
+// How the camera was left, for the next time the same place is shown: closing the large view, or a look at the map, keeps it.
+let left = null;
 
-function Drawn({ ed, sel, select, lead }) {
+const Bare = ({ lead, corner, children }) => html`<div class="mapbox"><div class="mapbar">${lead}</div><div class="v3d"><div class="corner">${corner}</div><div class="v3dnote">${children}</div></div></div>`;
+
+function Drawn({ ed, sel, select, lead, corner, big }) {
   const { samples, runways, problems, notes } = ed.result, sc = ed.scenario;
   const [box, w] = useWidth(), canvas = useRef(), scene = useRef(null), over = useRef();
   const [why, setWhy] = useState(''), [ready, setReady] = useState(false), [, moved] = useState(0), [tries, setTries] = useState(0);
   const prefs = usePrefs(), dark = useMedia('(prefers-color-scheme: dark)'), tall = !!prefs.tall3d;
-  const { ground, skip, share, error } = useGround(samples);
+  const { ground, skip, share, error } = useGround(samples), [along, setAlong] = useState(false);
 
   // The planned height where one is known: a waypoint may have none of its own.
   const plan = new Map(ed.result.waypoints.map((p) => [p.at, p.alt_ft]));
@@ -86,8 +90,12 @@ function Drawn({ ed, sel, select, lead }) {
     .filter((m) => Number.isFinite(m.lat) && Number.isFinite(m.lon)).map((m) => ({ ...m, alt_ft: plan.get(m.at) ?? m.alt_ft ?? samples.find((s) => s.at === m.at)?.alt_ft ?? 0 }));
   const near = (t) => samples.reduce((a, s) => (Math.abs(s.t - t) < Math.abs(a.t - t) ? s : a));
   const low = [...problems.map((p) => ({ p, sure: true })), ...notes.map((p) => ({ p, sure: false }))].filter((x) => x.p.code === 'terrain' && x.p.spans);
-  const flags = low.filter((x) => x.sure).map(({ p }) => { const s = near(p.t); return { lat: s.lat, lon: s.lon, alt_ft: s.alt_ft, message: p.message, sel: target(p.at) }; });
-  const route = { samples, runways, marks: [...marks, ...flags], low: low.flatMap(({ p, sure }) => p.spans.map(([from, to]) => ({ from, to, sure }))) };
+  const flags = low.filter((x) => x.sure).map(({ p }) => { const s = near(p.t); return { lat: s.lat, lon: s.lon, alt_ft: s.alt_ft, t: p.t, message: p.message, sel: target(p.at) }; });
+  // The moment of what is selected: of a waypoint, the worst one of a warning's place, or the start of a shot.
+  const shot = sel?.kind === 'shot' && ed.result.shots[sel.i], shotT = shot ? shot.t0 ?? shot.want : null;
+  const moment = shotT ?? ed.result.waypoints.find((p) => p.at === (sel?.p === undefined ? `legs[${sel?.i}]` : `legs[${sel.i}].points[${sel.p}]`))?.t ?? (sel?.kind === 'leg' ? ed.result.legs.find((l) => l.i === sel.i)?.t0 : null) ?? null;
+  const film = shotT === null ? [] : [{ ...near(shotT), name: sc.shots[sel.i]?.name ?? 'Shot' }];
+  const route = { samples, runways, marks: [...marks, ...flags, ...film], low: low.flatMap(({ p, sure }) => p.spans.map(([from, to]) => ({ from, to, sure }))) };
 
   useEffect(() => { // three.js comes only now, the first time
     let gone = false, mine = null;
@@ -101,9 +109,11 @@ function Drawn({ ed, sel, select, lead }) {
       scene.current = mine;
       setReady(true);
     }, () => { if (!gone) setWhy('load'); });
-    return () => { gone = true; el.removeEventListener('webglcontextlost', lost); mine?.close(); scene.current = null; setReady(false); };
+    return () => { gone = true; el.removeEventListener('webglcontextlost', lost); if (mine?.ground) left = { at: ed.run + placeKey.current, look: { ...mine.look }, turned: mine.turned }; mine?.close(); scene.current = null; setReady(false); };
   }, [tries]);
 
+  const place = `${sc.place?.lat},${sc.place?.lon}`, shown = useRef(place), placeKey = useRef(place);
+  placeKey.current = place;
   const drawn = useRef(null), shape = JSON.stringify(route);
   useEffect(() => { if (ready) scene.current.size(box.current.clientWidth, box.current.clientHeight); });
   useEffect(() => {
@@ -111,13 +121,16 @@ function Drawn({ ed, sel, select, lead }) {
     const colors = palette(box.current), first = drawn.current !== scene.current;
     scene.current.setGround(ground, skip, colors);
     scene.current.setRoute(route, colors);
-    if (first) { drawn.current = scene.current; scene.current.tall(tall ? 2 : 1); scene.current.fit(); }
+    if (first) { drawn.current = scene.current; scene.current.tall(tall ? 2 : 1); scene.current.fit(); if (left?.turned && left.at === ed.run + place) scene.current.back(left.look); }
   }, [ready, ground, skip, prefs.theme, dark]);
   useEffect(() => { if (ready && scene.current.ground) scene.current.setRoute(route, palette(box.current)); }, [shape]);
   // Another place altogether: show it, as the map does.
-  const place = `${sc.place?.lat},${sc.place?.lon}`, shown = useRef(place);
   useEffect(() => { if (ready && ground && shown.current !== place) { shown.current = place; scene.current.fit(); } }, [ground, place]);
   useEffect(() => { if (ready) scene.current.tall(tall ? 2 : 1); }, [tall]);
+  // Along the route: from behind and above the path, at what is selected, and again at the next thing selected.
+  const go = moment ?? flags[0]?.t ?? ed.result.waypoints[0]?.t ?? 0;
+  useEffect(() => { if (along && ready && scene.current.ground) scene.current.along(go); }, [along, go, ready, shape]);
+  const free = () => { if (along) setAlong(false); };
 
   // One finger or the mouse turns it; two fingers, the right button or Shift slide it; the wheel and a pinch zoom.
   const fingers = useRef(new Map()), local = (e) => [e.clientX, e.clientY];
@@ -128,6 +141,7 @@ function Drawn({ ed, sel, select, lead }) {
     if (!was || !s) return;
     const now = local(e), two = fingers.current.size === 2 && pair();
     fingers.current.set(e.pointerId, now);
+    free();
     if (two) { const next = pair(); s.zoom(two.d / next.d); s.slide(next.x - two.x, next.y - two.y); }
     else if (fingers.current.size === 1) { const dx = now[0] - was[0], dy = now[1] - was[1]; if (e.shiftKey || e.buttons & 2) s.slide(dx, dy); else s.turn(-dx * 0.35, dy * 0.3); }
   };
@@ -140,6 +154,7 @@ function Drawn({ ed, sel, select, lead }) {
     else if (k === '+' || k === '=') s.zoom(0.8);
     else if (k === '-') s.zoom(1.25);
     else return;
+    free();
     e.preventDefault();
   };
   useEffect(() => { // not passive, so the page doesn't scroll as well
@@ -155,34 +170,39 @@ function Drawn({ ed, sel, select, lead }) {
   // Each warning at the first height, above its place or else below, where it covers no waypoint and no other warning.
   const tags = [];
   for (const m of warn) {
-    const tx = Math.max(48, Math.min(scene.current.w - 48, m.x)), free = (y) => y > 18 && y < scene.current.h - 18 && !dots.some((d) => Math.abs(d.x - tx) < 56 && Math.abs(d.y - y) < 26) && !tags.some((o) => Math.abs(o.tx - tx) < 90 && Math.abs(o.ty - y) < 32);
-    tags.push({ ...m, tx, ty: [-40, -72, -104, 40, 72, 104].map((d) => m.y + d).find(free) ?? Math.max(20, m.y - 40) });
+    const { w: W, h: H } = scene.current, ys = [-40, -72, -104, 40, 72, 104].map((d) => m.y + d), xs = [0, -92, 92].map((d) => Math.max(48, Math.min(W - 48, m.x + d)));
+    const open = ([x, y]) => y > 18 && y < H - 18 && !(x > W - 160 && y < 124) && !tags.some((o) => Math.abs(o.tx - x) < 90 && Math.abs(o.ty - y) < 32); // the corner has its buttons
+    const all = xs.flatMap((x) => ys.map((y) => [x, y])), best = all.find((q) => open(q) && !dots.some((d) => Math.abs(d.x - q[0]) < 56 && Math.abs(d.y - q[1]) < 26)) ?? all.find(open) ?? [xs[0], Math.max(20, ys[0])];
+    tags.push({ ...m, tx: best[0], ty: best[1] });
   }
   const names = placeNames(dots.map((m) => ({ x: m.x, y: m.y, name: m.name, always: m.on })), tags.map((t) => [t.tx - 44, t.ty - 14, t.tx + 44, t.ty + 14]));
+  const lastSpot = film.length ? spots[marks.length + flags.length] : null, seenShot = live && inside(lastSpot) ? lastSpot : null;
   const press = (f) => ({ onPointerDown: (e) => e.stopPropagation(), onClick: f, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } } });
   const az = scene.current?.look.az ?? 0, told = flags.filter((m) => same(sel, m.sel)), unsure = low.some((x) => !x.sure);
   const broken = { none: ['This browser can\'t show 3D', 'The map shows the same route. In the browser\'s settings, graphics acceleration may be turned off.'],
     load: ['The 3D view could not be loaded', 'Is Sim Pilot still running? The map shows the same route.'], lost: ['The 3D view stopped', 'The graphics card was needed elsewhere. The map shows the same route.'] }[why];
 
   return html`<div class="mapbox"><div class="mapbar bar3d">${lead}
-      <button title="Whole route" disabled=${!live} onClick=${() => scene.current.fit()}><${Icon} name="fit" /><span class="most">Whole route</span></button>
-      <button title="From above" disabled=${!live} onClick=${() => scene.current.fit(0, 90)}><${Icon} name="map" /><span class="more">From above</span></button>
+      <button title="Whole route" disabled=${!live} onClick=${() => { free(); scene.current.fit(); }}><${Icon} name="fit" /><span class="most">Whole route</span></button>
+      <button title="From above" disabled=${!live} onClick=${() => { free(); scene.current.fit(0, 90); }}><${Icon} name="map" /><span class="more">From above</span></button>
+      ${big && html`<button class=${`alongbtn ${along ? 'go' : ''}`} title="Along the route, at what is selected" aria-pressed=${along} disabled=${!live} onClick=${() => setAlong(!along)}><${Icon} name="plane" /><span class="more">Along the route</span></button>`}
       <button class=${`push ${tall ? 'go' : ''}`} aria-pressed=${tall} title="Show every height twice as tall" onClick=${() => setPref('tall3d', !tall)}>2×<span class="more">height</span></button>
       <button class="iconbtn" aria-label="Zoom out" title="Zoom out" disabled=${!live} onClick=${() => scene.current.zoom(1.5)}><${Icon} name="minus" /></button><button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${!live} onClick=${() => scene.current.zoom(1 / 1.5)}><${Icon} name="plus" /></button></div>
     <div class="v3d" ref=${box} data-w=${w}><canvas key=${tries} ref=${canvas} aria-hidden="true"></canvas>
       <svg ref=${over} tabindex="0" role="group" aria-label="The route in 3D. Arrow keys turn it, with Shift they slide it, plus and minus zoom." onPointerDown=${down} onPointerMove=${move} onPointerUp=${lift} onPointerCancel=${lift} onKeyDown=${keys} onContextMenu=${(e) => e.preventDefault()}>
         ${dots.map((m, i) => { const n = names[i]; return html`<g key=${m.at} class="pick3d" tabindex="0" role="button" aria-pressed=${m.on} aria-label=${`${m.name}, ${Math.round(m.alt_ft).toLocaleString()} feet`} ...${press(() => select(m.sel))}><title>${m.name}</title>
           <circle cx=${m.x} cy=${m.y} r="22" fill="transparent" /><path d=${`M${m.x} ${m.y - 9}l9 9l-9 9l-9-9z`} fill=${m.on ? 'var(--mag)' : 'var(--bg)'} stroke="var(--mag)" stroke-width="3" />${n && html`<text class="b" x=${n.x} y=${n.y} text-anchor=${n.anchor}>${m.name}</text>`}</g>`; })}
+        ${seenShot && html`<g role="img" aria-label=${`Shot ${film[0].name} starts here`}><circle cx=${seenShot.x} cy=${seenShot.y} r="8" fill="var(--high)" stroke="var(--ink)" stroke-width="2.5" /><text x=${seenShot.x + 13} y=${seenShot.y + 22}>${film[0].name}, ${clock(shotT)}</text></g>`}
         ${tags.map((t, i) => html`<path key=${`to${i}`} d=${`M${t.x} ${t.y}L${t.tx} ${t.ty}`} stroke="var(--bad)" stroke-width="2" />`)}
         ${tags.map((t, i) => html`<g key=${`low${i}`} class="pick3d low" tabindex="0" role="button" aria-label=${t.message} ...${press(() => t.sel && select(t.sel))}><title>${t.message}</title>
           <rect x=${t.tx - 44} y=${t.ty - 22} width="88" height="44" fill="transparent" /><rect x=${t.tx - 42} y=${t.ty - 13} width="84" height="26" rx="6" fill="var(--bg)" stroke="var(--bad)" stroke-width="2" /><text x=${t.tx} y=${t.ty + 5} text-anchor="middle">! Too low</text></g>`)}
       </svg>
-      ${live && html`<button class="iconbtn north" aria-label="Turn north up" title="Turn north up" onClick=${() => scene.current.turn(-az, 0)}><svg viewBox="0 0 24 24" aria-hidden="true"><g transform=${`rotate(${(-az).toFixed(1)} 12 12)`}><path d="M12 2.5l4.5 9.5h-9z" fill="var(--ink)" /><path d="M12 21.5l4.5-9.5h-9z" fill="none" stroke="var(--ink)" stroke-width="1.5" /></g></svg><span aria-hidden="true">N</span></button>`}
+      <div class="corner">${corner}${live && html`<button class="iconbtn north" aria-label="Turn north up" title="Turn north up" onClick=${() => scene.current.turn(-az, 0)}><svg viewBox="0 0 24 24" aria-hidden="true"><g transform=${`rotate(${(-az).toFixed(1)} 12 12)`}><path d="M12 2.5l4.5 9.5h-9z" fill="var(--ink)" /><path d="M12 21.5l4.5-9.5h-9z" fill="none" stroke="var(--ink)" stroke-width="1.5" /></g></svg><span aria-hidden="true">N</span></button>`}</div>
       ${broken ? html`<div class="v3dnote" role="status"><p><b>${broken[0]}</b></p><p class="soft">${broken[1]}</p>${why !== 'none' && html`<button onClick=${() => { drawn.current = null; setTries(tries + 1); }}>Try again</button>`}</div>`
         : !live && html`<div class="v3dnote" role="status"><p>${error ? html`<b>The ground heights can't be fetched now</b>` : 'Getting the ground heights'}</p>${error && html`<p class="soft">It tries again by itself. The map shows the same route.</p>`}</div>`}
       ${live && share < 1 && html`<p class="v3dstate small" role="status">${error ? 'Rough ground: the rest can\'t be fetched now' : 'Rough ground, details are coming'}</p>`}</div>
-    ${told.map((m) => html`<p class="small bad withicon v3dtold"><${Icon} name="alert" /><span>${m.message}</span></p>`)}
-    ${live && html`<p class="credit">${unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}The relief is approximate: the warnings come from a closer check. Ground: <a href="https://open-meteo.com/en/docs/elevation-api">Copernicus, through Open-Meteo</a>.</p>`}</div>`;
+    ${!big && told.map((m) => html`<p class="small bad withicon v3dtold"><${Icon} name="alert" /><span>${m.message}</span></p>`)}
+    ${live && html`<p class="credit">${!big && unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}${big ? 'Ground, approximate: ' : 'The relief is approximate: the warnings come from a closer check. Ground: '}<a href="https://open-meteo.com/en/docs/elevation-api">Copernicus, Open-Meteo</a></p>`}</div>`;
 }
 
 const clampWheel = (e) => Math.max(-240, Math.min(240, e.deltaY * (e.deltaMode ? 33 : 1) * (e.ctrlKey ? 5 : 1)));

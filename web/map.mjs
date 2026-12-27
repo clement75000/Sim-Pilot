@@ -32,7 +32,7 @@ const PLANE = 'M0-14l2 3v7l11 6v3l-11-3v7l4 3v2l-6-1-6 1v-2l4-3v-7l-11 3v-3l11-6
 
 const remembered = () => { try { return localStorage.getItem('map') in LAYERS ? localStorage.getItem('map') : 'terrain'; } catch { return 'terrain'; } };
 
-export function MapView({ ed, sel, select, addPoint, legIndex, lead }) {
+export function MapView({ ed, sel, select, addPoint, legIndex, lead, corner }) {
   const [box, w] = useWidth();
   const svg = useRef(), drag = useRef(null), fitted = useRef(null);
   const [view, setView] = useState(null);
@@ -167,7 +167,7 @@ export function MapView({ ed, sel, select, addPoint, legIndex, lead }) {
         ${Object.entries(LAYERS).map(([k, l]) => html`<option value=${k} selected=${k === layer}>${l.name}</option>`)}</select></div>
     ${plane && html`<p class="small live" aria-live="off"><b>Flying</b>${plane.phase ? ` ${plane.phase}` : ''}, ${Math.round(plane.alt_ft ?? 0).toLocaleString()} ft, ${Math.round(plane.gs ?? 0)} kt</p>`}
     ${adding && html`<p class="small" style=${{ padding: '8px' }}>Click the map to add a waypoint ${legIndex === null ? 'in a new route' : 'at the end of the selected route'}.</p>`}
-    <div ref=${box}><svg ref=${svg} class=${`map${adding ? ' add' : ''}`} role="group" aria-label="Map of the route" onPointerDown=${(e) => down(e)} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${(e) => { lift(e); drag.current = null; }}>
+    <div class="mapsheet" ref=${box}>${corner && html`<div class="corner">${corner}</div>`}<svg ref=${svg} class=${`map${adding ? ' add' : ''}`} role="group" aria-label="Map of the route" onPointerDown=${(e) => down(e)} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${(e) => { lift(e); drag.current = null; }}>
       ${tiles}
       ${(r?.runways ?? []).map((k) => { const [a, b] = [at(...k.a), at(...k.b)]; return html`<line x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]} stroke="var(--ink)" stroke-width="6" stroke-dasharray=${k.guess ? '4 3' : null} />`; })}
       ${r?.samples?.length > 1 && html`<polyline points=${r.samples.map((s) => at(s.lat, s.lon).map((n) => n.toFixed(1)).join(',')).join(' ')} fill="none" stroke="var(--mag)" stroke-width="3" />`}
