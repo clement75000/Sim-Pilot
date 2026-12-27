@@ -144,8 +144,8 @@ Windows may ask whether Python may use the network the first time: allow it for 
 
 ## Privacy
 
-The app listens on your computer only, unless you turn on other devices (above). Coordinates of your route and the area around it go to
-open-meteo.com for ground heights, place searches go there too, and the map loads tiles from OpenTopoMap or
+The app listens on your computer only, unless you turn on other devices (above). Coordinates of your route go to
+open-meteo.com for ground heights, place searches go there too, the 3D view loads terrain tiles of the area from Amazon's public data, and the map loads tiles from OpenTopoMap or
 OpenStreetMap (choose "No map" to stop that). What you ask, and the flight, go to Claude through Claude Code.
 
 ## Licence

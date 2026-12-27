@@ -16,14 +16,9 @@ export function boxOf(places) {
   return { south: Math.max(-90, down(Math.min(...lats))), north: Math.min(90, up(Math.max(...lats))), west: +turn(down(Math.min(...lons))).toFixed(2), east: +turn(up(Math.max(...lons))).toFixed(2) };
 }
 
-/** Every how many rows and columns the ground can be drawn already: 1, 2 or 4, or null while even that has gaps. */
-export function detail(g) {
-  return [1, 2, 4].find((k) => { for (let r = 0; r < g.rows; r += k) for (let c = 0; c < g.cols; c += k) if (g.heights[r * g.cols + c] === null) return false; return true; }) ?? null;
-}
-
-/** The ground around these places: the last one that can be drawn, and how far the new one is. */
+/** The ground around these places: the last one that came, and whether another is on its way. */
 function useGround(places) {
-  const [state, set] = useState({ ground: null, skip: null, share: 0, error: null });
+  const [state, set] = useState({ ground: null, waiting: true, error: null });
   const query = places.length ? new URLSearchParams(boxOf(places)).toString() : null;
   useEffect(() => {
     if (!query) return undefined;
@@ -33,10 +28,9 @@ function useGround(places) {
       try {
         const g = await call('GET', `ground?${query}`);
         if (gone) return;
-        const skip = detail(g), share = 1 - g.missing / g.heights.length;
-        set((s) => ({ ground: skip ? g : s.ground, skip: skip ?? s.skip, share, error: g.error }));
-        if (!g.missing) return;
-        if (!g.error) again = 800;
+        set((s) => ({ ground: g.heights ? g : s.ground, waiting: !g.heights, error: g.error }));
+        if (g.heights) return;
+        if (!g.error) again = 400;
       } catch (e) {
         if (gone) return;
         set((s) => ({ ...s, error: e.message }));
@@ -83,7 +77,9 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
   const [box, w] = useWidth(), canvas = useRef(), scene = useRef(null), over = useRef();
   const [why, setWhy] = useState(''), [ready, setReady] = useState(false), [, moved] = useState(0), [tries, setTries] = useState(0);
   const prefs = usePrefs(), dark = useMedia('(prefers-color-scheme: dark)'), tall = !!prefs.tall3d;
-  const { ground, skip, share, error } = useGround(samples);
+  const { ground, waiting, error } = useGround(samples);
+  // The tiles know the sea's floor too. Land is below 0 m in few places: where the plan's own heights say so.
+  const floor = samples.reduce((a, s) => Math.min(a, s.ground_ft === null ? 0 : Math.floor(s.ground_ft / 3.28084 / 10) * 10), 0);
 
   // The planned height where one is known: a waypoint may have none of its own.
   const plan = new Map(ed.result.waypoints.map((p) => [p.at, p.alt_ft]));
@@ -124,16 +120,16 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
   useEffect(() => {
     if (!ready || !ground) return;
     const colors = palette(box.current), first = drawn.current !== scene.current;
-    scene.current.setGround(ground, skip, colors);
+    scene.current.setGround(ground, floor, colors);
     scene.current.setRoute(route, colors);
     if (first) { drawn.current = scene.current; scene.current.tall(tall ? 2 : 1); scene.current.fit(); if (left?.turned && left.at === ed.run + place) scene.current.back(left.look); }
-  }, [ready, ground, skip, prefs.theme, dark]);
+  }, [ready, ground, floor, prefs.theme, dark]);
   useEffect(() => { if (ready && scene.current.ground) scene.current.setRoute(route, palette(box.current)); }, [shape]);
   // Another place altogether: show it, as the map does.
   useEffect(() => { if (ready && ground && shown.current !== place) { shown.current = place; scene.current.fit(); } }, [ground, place]);
   useEffect(() => { if (ready) scene.current.tall(tall ? 2 : 1); }, [tall]);
   useEffect(() => { setU(0); setPlaying(false); }, [camKey]);
-  useEffect(() => { if (ready && scene.current.ground) { scene.current.u = u; scene.current.setShot(cam?.take || cam?.shot.head ? cam : null, palette(box.current)); } }, [camKey, shape, ready, ground, skip, prefs.theme, dark]);
+  useEffect(() => { if (ready && scene.current.ground) { scene.current.u = u; scene.current.setShot(cam?.take || cam?.shot.head ? cam : null, palette(box.current)); } }, [camKey, shape, ready, ground, floor, prefs.theme, dark]);
   useEffect(() => { if (ready) scene.current.moment(u); }, [u]);
   useEffect(() => { if (ready && scene.current.pane !== pane.current) { scene.current.pane = pane.current; scene.current.draw(); } });
   useEffect(() => {
@@ -229,9 +225,9 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
           <input type="range" min="0" max="1" step="0.01" value=${u} aria-label="Moment of the shot" aria-valuetext=${`${Math.round(u * shot.sec)} of ${Math.round(shot.sec)} seconds`} onInput=${(e) => { setPlaying(false); setU(+e.target.value); }} /><span class="small" aria-hidden="true">${Math.round(u * shot.sec)} s</span></div></div>`}
       ${broken ? html`<div class="v3dnote" role="status"><p><b>${broken[0]}</b></p><p class="soft">${broken[1]}</p>${why !== 'none' && html`<button onClick=${() => { drawn.current = null; setTries(tries + 1); }}>Try again</button>`}</div>`
         : !live && html`<div class="v3dnote" role="status"><p>${error ? html`<b>The ground heights can't be fetched now</b>` : 'Getting the ground heights'}</p>${error && html`<p class="soft">It tries again by itself. The map shows the same route.</p>`}</div>`}
-      ${live && share < 1 && html`<p class="v3dstate small" role="status">${error ? 'Rough ground: the rest can\'t be fetched now' : 'Rough ground, details are coming'}</p>`}</div>
+      ${live && waiting && html`<p class="v3dstate small" role="status">${error ? 'The ground around the new route can\'t be fetched now' : 'Getting the ground around the new route'}</p>`}</div>
     ${!big && told.map((m) => html`<p class="small bad withicon v3dtold"><${Icon} name="alert" /><span>${m.message}</span></p>`)}
-    ${live && html`<p class="credit">${!big && unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}${big ? 'Ground, approximate: ' : 'The relief is approximate: the warnings come from a closer check. Ground: '}<a href="https://open-meteo.com/en/docs/elevation-api">Copernicus, Open-Meteo</a></p>`}</div>`;
+    ${live && html`<p class="credit">${!big && unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}${big ? 'Ground, approximate: ' : 'The relief is approximate: the warnings come from a closer check. Ground: '}<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles and their sources</a></p>`}</div>`;
 }
 
 const clampWheel = (e) => Math.max(-240, Math.min(240, e.deltaY * (e.deltaMode ? 33 : 1) * (e.ctrlKey ? 5 : 1)));

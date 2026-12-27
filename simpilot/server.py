@@ -82,7 +82,7 @@ class App:
         folder = data or store.data_folder()
         self.lan, self.lan_http, self.lan_port, self.lan_error = lan.Lan(folder, find), None, None, None
         self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
-        self.relief = store.Relief(self.heights)
+        self.relief = store.Relief(folder)
         self.moves = library or takes.Library(folder)
         self.claude = claude.Claude(self.runs, folder, command, self.moves.checkout)
         self.publishing = publish.Publishing(folder)

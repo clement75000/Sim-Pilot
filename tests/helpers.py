@@ -1,7 +1,9 @@
 import json
 import math
 import os
+import struct
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -28,6 +30,24 @@ def hill(lat, lon):
 
 def hills(points):
     return [round(hill(a, b), 1) for a, b in points]
+
+
+def tile(z, x, y):
+    """A terrain square with these hills, in every way a PNG may pack its rows."""
+    size, chunk = 256, lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    packed, above = b"", bytes(3 * size)
+    for r in range(size):
+        lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + (r + 0.5) / size) / 2 ** z))))
+        line = bytearray()
+        for c in range(size):
+            v = round((hill(lat, (x + (c + 0.5) / size) / 2 ** z * 360 - 180) + 32768) * 256)
+            line += bytes((v >> 16, v >> 8 & 255, v & 255))
+        how, row = r % 5, bytearray()
+        for i, v in enumerate(line):
+            a, b, c = line[i - 3] if i > 2 else 0, above[i], above[i - 3] if i > 2 else 0
+            row.append((v - (0, a, b, (a + b) // 2, min((a, b, c), key=lambda k: abs(a + b - c - k)))[how]) & 255)
+        packed, above = packed + bytes([how]) + row, line
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(packed)) + chunk(b"IEND", b"")
 
 
 TAKES = ["epic-lead-in", "epic-pull-back", "epic-wide-orbit", "side-arc", "epic-silhouette", "epic-fly-through", "epic-top-down",

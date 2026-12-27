@@ -772,104 +772,68 @@ class Served(unittest.TestCase):
 
     SEEFELD = (47.2, 10.95, 47.38, 11.4)
 
-    def test_the_ground_comes_coarse_first_then_whole(self):
-        asked, go = [], threading.Semaphore(0)
+    def test_the_ground_comes_from_squares_kept_on_disk(self):
+        asked = []
 
-        def fetch(points):
-            go.acquire(timeout=10)
-            asked.extend(points)
-            return h.hills(points)
+        def fetch(*key):
+            asked.append(key)
+            return h.tile(*key)
 
-        heights = store.Heights(self.data, fetch)
-        relief = store.Relief(heights, pace=0)
+        relief = store.Relief(self.data, fetch)
         g = relief(*self.SEEFELD)
-        self.assertEqual((set(g["heights"]), g["missing"], g["fetching"]), ({None}, g["rows"] * g["cols"], True))
-        self.assertLessEqual(len(g["heights"]), store.Relief.MOST)
+        self.assertEqual((g["heights"], g["error"]), (None, None))
         south, west, north, east = self.SEEFELD
         self.assertTrue(g["lat"] < south and g["lon"] < west)  # with room around the route
         self.assertTrue(g["lat"] + (g["rows"] - 1) * g["lat_step"] > north and g["lon"] + (g["cols"] - 1) * g["lon_step"] > east)
-        coarse = [r * g["cols"] + c for r in range(0, g["rows"], 4) for c in range(0, g["cols"], 4)]
-        for _ in range(-(-len(coarse) // 100)):
-            go.release()
-        self.until(lambda: len(asked) >= len(coarse) and all(relief(*self.SEEFELD)["heights"][i] is not None for i in coarse))
-        self.assertGreater(relief(*self.SEEFELD)["missing"], 0)
-        for _ in range(100):
-            go.release()
-        self.until(lambda: not relief(*self.SEEFELD)["missing"])
-        done = relief(*self.SEEFELD)
+        self.until(lambda: relief(*self.SEEFELD)["heights"], 40)
         self.assertEqual(len(asked), len(set(asked)))  # nothing twice
-        r, c = 5, 7
-        self.assertAlmostEqual(done["heights"][r * done["cols"] + c], h.hill(round(done["lat"] + r * done["lat_step"], 3), round(done["lon"] + c * done["lon_step"], 3)), 0)
-        def saved():
-            try:
-                with open(heights.path, encoding="utf-8") as f:
-                    return len(json.load(f)) >= len(done["heights"])
-            except FileNotFoundError:
-                return False
-        self.until(saved)  # it is written after the last answer
-        again = store.Relief(store.Heights(self.data, fetch))(*self.SEEFELD)  # kept on disk
-        self.assertEqual(again["missing"], 0)
+        done = relief(*self.SEEFELD)
+        self.assertEqual(len(done["heights"]), done["rows"] * done["cols"])
+        off = [abs(done["heights"][r * done["cols"] + c] - h.hill(done["lat"] + r * done["lat_step"], done["lon"] + c * done["lon_step"])) for r in range(0, done["rows"], 7) for c in range(0, done["cols"], 7)]
+        self.assertLess(max(off), 2)
+        times = len(asked)
+        again = store.Relief(self.data, fetch)  # kept on disk
+        self.until(lambda: again(*self.SEEFELD)["heights"], 40)
+        self.assertEqual((again(*self.SEEFELD)["heights"], len(asked)), (done["heights"], times))
 
-    def test_the_ground_picture_never_delays_the_safety_check(self):
-        stuck, freed = threading.Event(), threading.Event()
+    def test_the_ground_picture_and_the_safety_check_share_nothing(self):
+        def broken(*key):
+            raise OSError("no network")
 
-        def fetch(points):
-            if len(points) == 100:  # the picture's: a slow service
-                stuck.set()
-                freed.wait(10)
-            return h.hills(points)
-
-        heights = store.Heights(self.data, fetch)
-        relief = store.Relief(heights, pace=0)
-        relief(*self.SEEFELD)
-        self.assertTrue(stuck.wait(5))
-        heights([(46.0, 9.0)])
-        self.until(lambda: heights([(46.0, 9.0)])[0] is not None, 3)  # while the picture still waits
-        self.assertFalse(freed.is_set())
-        relief(46, 9, 46.1, 9.1)  # leaves nothing of the first box to fetch
-        freed.set()
-        self.until(lambda: not relief(46, 9, 46.1, 9.1)["missing"])
-        self.until(lambda: not relief.busy)
-
-    def test_the_ground_picture_stands_aside_and_fails_alone(self):
-        calls = []
-
-        def broken(points):
-            calls.append(len(points))
-            raise OSError("too many requests")
-
-        heights = store.Heights(self.data, broken)
-        relief = store.Relief(heights, pace=0)
+        checked = []
+        heights = store.Heights(self.data, lambda points: checked.append(len(points)) or h.hills(points))
+        relief = store.Relief(self.data, broken)
         relief(*self.SEEFELD)
         self.until(lambda: not relief.busy)
         g = relief(*self.SEEFELD)
-        self.assertEqual((g["error"], g["fetching"], len(calls)), ("too many requests", False, 1))  # and it doesn't insist
-        self.assertEqual(heights.state(), {"fetching": False, "error": None})
-        other = store.Relief(heights, pace=0)
-        heights([(46.0, 9.0)])
-        self.until(lambda: not heights.busy)
-        other(*self.SEEFELD)
-        time.sleep(0.2)
-        self.assertEqual(calls, [100, 1])  # the check just failed: the picture waits with it
-        heights.retry = time.time() + 0.1
-        self.until(lambda: not other.busy)
+        self.assertEqual((g["heights"], g["error"], relief.busy), (None, "no network", False))  # and it doesn't insist
+        self.assertEqual((heights.state(), checked), ({"fetching": False, "error": None}, []))
+        relief.fetch, relief.retry = lambda *key: b"not a picture", 0
+        relief(*self.SEEFELD)
+        self.until(lambda: not relief.busy)
+        self.assertEqual(relief(*self.SEEFELD)["error"], "not a terrain tile")
+        self.assertFalse(os.path.exists(relief.folder))  # nothing wrong is kept
 
     def test_the_grid_fits_any_route(self):
-        relief = store.Relief(store.Heights(self.data, h.hills))
+        relief = store.Relief(self.data, h.tile)
         for box in (self.SEEFELD, (47, 11, 47, 11), (-33.9, 151.1, -33.8, 151.3), (40, -74, 51.5, 0), (-60, -180, 80, 180), (89.9, 0, 90, 10), (-90, 0, -89.9, 10), (-17, 179.8, -16.8, -179.9)):
             row, col, down, over, rows, cols = relief.grid(*box)
             self.assertTrue(1 < rows and 1 < cols and rows * cols <= store.Relief.MOST, (box, rows, cols))
             self.assertTrue(-90000 <= row and row + (rows - 1) * down <= 90000, box)
+            z, xs, ys = relief.squares(*relief.grid(*box))
+            self.assertEqual((len(xs), len(ys)), (cols, rows))
+            self.assertTrue(0 <= min(ys) and max(ys) < 256 * 2 ** z - 1, box)
+            self.assertLessEqual((xs[-1] - xs[0]) / 256 * (ys[0] - ys[-1]) / 256, store.Relief.TILES)
         row, col, _, over, _, cols = relief.grid(-17, 179.8, -16.8, -179.9)  # across the 180° line, and not round the world
         self.assertTrue(col < 180000 < col + (cols - 1) * over < 190000)
         south, west, north, east = self.SEEFELD
         self.assertEqual(relief.grid(*self.SEEFELD), relief.grid(south, west, north + 0.0001, east))
 
     def test_the_page_asks_for_the_ground(self):
-        self.app.relief.pace = 0
+        self.app.relief.fetch = h.tile
         at = "/api/ground?south=47.2&west=11.2&north=47.21&east=11.22"
         self.assertEqual(self.ask("GET", at, Cookie=None)[0], 401)
-        self.until(lambda: self.ask("GET", at)[1]["missing"] == 0)
+        self.until(lambda: self.ask("GET", at)[1]["heights"], 40)
         for wrong in ("", "?south=47&west=11&north=46&east=12", "?south=nan&west=11&north=48&east=12", "?south=47&west=11&north=48&east=inf", "?south=a&west=11&north=48&east=12"):
             self.assertEqual(self.ask("GET", "/api/ground" + wrong)[0], 422, wrong)
 
