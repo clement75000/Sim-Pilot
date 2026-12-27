@@ -82,6 +82,7 @@ class App:
         folder = data or store.data_folder()
         self.lan, self.lan_http, self.lan_port, self.lan_error = lan.Lan(folder, find), None, None, None
         self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
+        self.relief = store.Relief(self.heights)
         self.moves = library or takes.Library(folder)
         self.claude = claude.Claude(self.runs, folder, command, self.moves.checkout)
         self.publishing = publish.Publishing(folder)
@@ -196,6 +197,16 @@ class App:
             raise Refused(422, f"This scenario can't be read: {wrong}.")
         past = [r for r in self.runs.history() if r["slug"] != sc.get("slug")]
         return {**plan.assess(sc, self.takes(run), self.airports, self.heights, past), "heights": self.heights.state()}
+
+    def ground(self, box):
+        """The ground around a route for the 3D view. The page gives the box its samples are in."""
+        try:
+            south, west, north, east = (float(box.get(k, "")) for k in ("south", "west", "north", "east"))
+        except ValueError:
+            raise Refused(422, "The ground needs the south, west, north and east of the route.") from None
+        if not (-90 <= south <= north <= 90 and -180 <= west <= 180 and -180 <= east <= 180):
+            raise Refused(422, "The route is not on the map.")
+        return self.relief(south, west, north, east)
 
     def library(self, run):
         folder, profiles = os.path.join(skill.find(), "aircraft"), []
@@ -706,6 +717,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return app.airport(body.get("icao"))
             case ("GET", "places", False):
                 return {"places": app.places(query.get("q", ""))}
+            case ("GET", "ground", False):
+                return app.ground(query)
             case ("GET", "lan", False):
                 return {"remote": True, "device": {"id": self.device["id"], "name": self.device["name"]}} if self.remote else app.lan_view()
             case ("POST", "lan", False) if self.remote:  # a device may only forget itself

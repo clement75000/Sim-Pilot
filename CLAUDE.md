@@ -8,7 +8,8 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   `simpilot/`: the server, standard library only.
   - `plan.py` works out the timeline and every problem; the page only draws it.
   - `claude.py` runs the skill's steps through Claude Code; `ideas.py` asks for proposals as data and tries them.
-  - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill.
+  - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill. `Relief` is the ground as a picture: it never
+    delays `Heights`, which the safety check uses, and no warning is ever worked out from it.
   - `takes.py` lists every camera move (Shot Director's, packs, the player's files, the skill's) and checks takes. Never
     list one by hand; `python -m simpilot.takes` renews `built-in.sdpack`, the copy used when nothing newer is found.
     `takes_job.mjs` asks a Shot Director checkout through its own code.
@@ -23,6 +24,7 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   the `Open:` line and calls `/api/lan`: change them together with it. It gives no flights folder: the page asks and
   the app remembers, since two places to choose it would overwrite each other.
 - `web/`: Preact and htm without a build step. `editor.mjs` is the state (undo, saving, conflicts).
+  `view3d.mjs` is the 3D view beside the map and `scene3d.mjs` its drawing: only it loads three.js, when 3D is first opened.
   `take.mjs` draws, asks for and tests camera moves. `sounds.mjs` is the Sounds tab, `publish.mjs` the Publish tab; `reader.mjs` shows a Markdown file with Copy keys (`md.mjs` in copy mode).
 - `.claude/settings.json`: enables the skill (`media`) and the UI skills (`ui:design`, `ui:verify`) here, from the `claude-skills` marketplace.
 - `tests/`: `python -B -m unittest discover -s tests`. `fake_claude.py` stands in for Claude Code.

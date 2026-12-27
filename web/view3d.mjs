@@ -1,0 +1,188 @@
+// The route in 3D, in the map's place on the Flight tab. To look and to choose: places are moved on the map, heights
+// on the timeline or in the list. What is too low comes from the plan's own check, never from the relief drawn here.
+import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
+import { call } from './editor.mjs';
+import { placeNames } from './map.mjs';
+import { useWidth } from './parts.mjs';
+import { Icon, setPref, useMedia, usePrefs } from './shell.mjs';
+
+/** The box the route is in, as the server wants it; across the 180° line, west is more than east. */
+export function boxOf(places) {
+  const lats = places.map((p) => p.lat), first = places[0].lon, lons = places.map((p) => p.lon - 360 * Math.round((p.lon - first) / 360));
+  const turn = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+  // To 0.01°, outwards: a waypoint moved a little asks for the same ground.
+  const down = (x) => Math.floor(x * 100) / 100, up = (x) => Math.ceil(x * 100) / 100;
+  return { south: Math.max(-90, down(Math.min(...lats))), north: Math.min(90, up(Math.max(...lats))), west: +turn(down(Math.min(...lons))).toFixed(2), east: +turn(up(Math.max(...lons))).toFixed(2) };
+}
+
+/** Every how many rows and columns the ground can be drawn already: 1, 2 or 4, or null while even that has gaps. */
+export function detail(g) {
+  return [1, 2, 4].find((k) => { for (let r = 0; r < g.rows; r += k) for (let c = 0; c < g.cols; c += k) if (g.heights[r * g.cols + c] === null) return false; return true; }) ?? null;
+}
+
+/** The ground around these places: the last one that can be drawn, and how far the new one is. */
+function useGround(places) {
+  const [state, set] = useState({ ground: null, skip: null, share: 0, error: null });
+  const query = places.length ? new URLSearchParams(boxOf(places)).toString() : null;
+  useEffect(() => {
+    if (!query) return undefined;
+    let gone = false, timer = null;
+    const ask = async () => {
+      let again = 15000;
+      try {
+        const g = await call('GET', `ground?${query}`);
+        if (gone) return;
+        const skip = detail(g), share = 1 - g.missing / g.heights.length;
+        set((s) => ({ ground: skip ? g : s.ground, skip: skip ?? s.skip, share, error: g.error }));
+        if (!g.missing) return;
+        if (!g.error) again = 800;
+      } catch (e) {
+        if (gone) return;
+        set((s) => ({ ...s, error: e.message }));
+      }
+      timer = setTimeout(ask, again);
+    };
+    timer = setTimeout(ask, 250); // not at every step of a drag
+    return () => { gone = true; clearTimeout(timer); };
+  }, [query]);
+  return state;
+}
+
+/** The page's colours as plain ones: three.js can't read light-dark(). */
+function palette(el) {
+  const out = {}, probe = document.createElement('i');
+  el.append(probe);
+  for (const k of ['low', 'mid', 'high', 'ink', 'line', 'mag', 'bad']) { probe.style.color = `var(--${k})`; out[k] = getComputedStyle(probe).color; }
+  probe.remove();
+  return out;
+}
+
+const same = (a, b) => a?.kind === 'leg' && a.i === b.i && a.p === b.p;
+const target = (at) => { const m = /^legs\[(\d+)\](?:\.points\[(\d+)\])?/.exec(at); return m && { kind: 'leg', i: +m[1], ...(m[2] && { p: +m[2] }) }; };
+
+export function View3D(props) {
+  const [anyway, setAnyway] = useState(false), filming = !!props.ed.film?.now;
+  useEffect(() => { if (!filming) setAnyway(false); }, [filming]);
+  // Drawing would take the graphics card away from the simulator.
+  if (filming && !anyway) return html`<${Bare} lead=${props.lead}><p><b>3D is paused while the flight is filmed</b></p><p class="soft">The simulator needs the graphics card. The map shows where the aircraft is.</p>
+    <button onClick=${() => setAnyway(true)}>Show 3D anyway</button><//>`;
+  if (!props.ed.result?.samples?.length) return html`<${Bare} lead=${props.lead}><p class="soft">${!props.ed.result ? 'Working out the flight.' : 'The route appears here once every leg is complete.'}</p><//>`;
+  return html`<${Drawn} ...${props} />`;
+}
+
+const Bare = ({ lead, children }) => html`<div class="mapbox"><div class="mapbar">${lead}</div><div class="v3d"><div class="v3dnote">${children}</div></div></div>`;
+
+function Drawn({ ed, sel, select, lead }) {
+  const { samples, runways, problems, notes } = ed.result, sc = ed.scenario;
+  const [box, w] = useWidth(), canvas = useRef(), scene = useRef(null), over = useRef();
+  const [why, setWhy] = useState(''), [ready, setReady] = useState(false), [, moved] = useState(0), [tries, setTries] = useState(0);
+  const prefs = usePrefs(), dark = useMedia('(prefers-color-scheme: dark)'), tall = !!prefs.tall3d;
+  const { ground, skip, share, error } = useGround(samples);
+
+  // The planned height where one is known: a waypoint may have none of its own.
+  const plan = new Map(ed.result.waypoints.map((p) => [p.at, p.alt_ft]));
+  const marks = sc.legs.flatMap((l, i) => (l.do === 'route' ? (l.points ?? []).map((p, n) => ({ ...p, name: p.name ?? `Waypoint ${n + 1}`, at: `legs[${i}].points[${n}]`, sel: { kind: 'leg', i, p: n } }))
+    : l.do === 'orbit' ? [{ ...l, name: 'Orbit', at: `legs[${i}]`, sel: { kind: 'leg', i } }] : []))
+    .filter((m) => Number.isFinite(m.lat) && Number.isFinite(m.lon)).map((m) => ({ ...m, alt_ft: plan.get(m.at) ?? m.alt_ft ?? samples.find((s) => s.at === m.at)?.alt_ft ?? 0 }));
+  const near = (t) => samples.reduce((a, s) => (Math.abs(s.t - t) < Math.abs(a.t - t) ? s : a));
+  const low = [...problems.map((p) => ({ p, sure: true })), ...notes.map((p) => ({ p, sure: false }))].filter((x) => x.p.code === 'terrain' && x.p.spans);
+  const flags = low.filter((x) => x.sure).map(({ p }) => { const s = near(p.t); return { lat: s.lat, lon: s.lon, alt_ft: s.alt_ft, message: p.message, sel: target(p.at) }; });
+  const route = { samples, runways, marks: [...marks, ...flags], low: low.flatMap(({ p, sure }) => p.spans.map(([from, to]) => ({ from, to, sure }))) };
+
+  useEffect(() => { // three.js comes only now, the first time
+    let gone = false, mine = null;
+    setWhy('');
+    const el = canvas.current;
+    const lost = (e) => { e.preventDefault(); if (!gone) { setReady(false); setWhy('lost'); } };
+    el.addEventListener('webglcontextlost', lost);
+    import('./scene3d.mjs').then(({ Scene3D }) => {
+      if (gone) return;
+      try { mine = new Scene3D(el, () => moved((n) => n + 1)); } catch { return setWhy('none'); }
+      scene.current = mine;
+      setReady(true);
+    }, () => { if (!gone) setWhy('load'); });
+    return () => { gone = true; el.removeEventListener('webglcontextlost', lost); mine?.close(); scene.current = null; setReady(false); };
+  }, [tries]);
+
+  const drawn = useRef(null), shape = JSON.stringify(route);
+  useEffect(() => { if (ready) scene.current.size(box.current.clientWidth, box.current.clientHeight); });
+  useEffect(() => {
+    if (!ready || !ground) return;
+    const colors = palette(box.current), first = drawn.current !== scene.current;
+    scene.current.setGround(ground, skip, colors);
+    scene.current.setRoute(route, colors);
+    if (first) { drawn.current = scene.current; scene.current.tall(tall ? 2 : 1); scene.current.fit(); }
+  }, [ready, ground, skip, prefs.theme, dark]);
+  useEffect(() => { if (ready && scene.current.ground) scene.current.setRoute(route, palette(box.current)); }, [shape]);
+  // Another place altogether: show it, as the map does.
+  const place = `${sc.place?.lat},${sc.place?.lon}`, shown = useRef(place);
+  useEffect(() => { if (ready && ground && shown.current !== place) { shown.current = place; scene.current.fit(); } }, [ground, place]);
+  useEffect(() => { if (ready) scene.current.tall(tall ? 2 : 1); }, [tall]);
+
+  // One finger or the mouse turns it; two fingers, the right button or Shift slide it; the wheel and a pinch zoom.
+  const fingers = useRef(new Map()), local = (e) => [e.clientX, e.clientY];
+  const pair = () => { const [a, b] = [...fingers.current.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
+  const down = (e) => { over.current.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, local(e)); };
+  const move = (e) => {
+    const was = fingers.current.get(e.pointerId), s = scene.current;
+    if (!was || !s) return;
+    const now = local(e), two = fingers.current.size === 2 && pair();
+    fingers.current.set(e.pointerId, now);
+    if (two) { const next = pair(); s.zoom(two.d / next.d); s.slide(next.x - two.x, next.y - two.y); }
+    else if (fingers.current.size === 1) { const dx = now[0] - was[0], dy = now[1] - was[1]; if (e.shiftKey || e.buttons & 2) s.slide(dx, dy); else s.turn(-dx * 0.35, dy * 0.3); }
+  };
+  const lift = (e) => fingers.current.delete(e.pointerId);
+  const keys = (e) => {
+    const s = scene.current, k = e.key;
+    if (!s || e.target !== over.current || e.ctrlKey || e.metaKey || e.altKey) return;
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[k];
+    if (arrow) { if (e.shiftKey) s.slide(-arrow[0] * 40, arrow[1] * 40); else s.turn(arrow[0] * 10, arrow[1] * 6); }
+    else if (k === '+' || k === '=') s.zoom(0.8);
+    else if (k === '-') s.zoom(1.25);
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => { // not passive, so the page doesn't scroll as well
+    const el = over.current, on = (e) => { e.preventDefault(); scene.current?.zoom(Math.exp(clampWheel(e) * 0.0015)); };
+    el.addEventListener('wheel', on, { passive: false });
+    return () => el.removeEventListener('wheel', on);
+  }, []);
+
+  const live = ready && ground && scene.current?.ground, spots = live ? scene.current.spots() : [];
+  const inside = (q) => q && q.x > 4 && q.y > 4 && q.x < scene.current.w - 4 && q.y < scene.current.h - 4;
+  const dots = marks.map((m, i) => ({ ...m, ...spots[i], on: same(sel, m.sel), seen: live && inside(spots[i]) })).filter((m) => m.seen).sort((a, b) => b.on - a.on);
+  const warn = flags.map((m, i) => ({ ...m, ...spots[marks.length + i], seen: live && inside(spots[marks.length + i]) })).filter((m) => m.seen);
+  // Each warning at the first height, above its place or else below, where it covers no waypoint and no other warning.
+  const tags = [];
+  for (const m of warn) {
+    const tx = Math.max(48, Math.min(scene.current.w - 48, m.x)), free = (y) => y > 18 && y < scene.current.h - 18 && !dots.some((d) => Math.abs(d.x - tx) < 56 && Math.abs(d.y - y) < 26) && !tags.some((o) => Math.abs(o.tx - tx) < 90 && Math.abs(o.ty - y) < 32);
+    tags.push({ ...m, tx, ty: [-40, -72, -104, 40, 72, 104].map((d) => m.y + d).find(free) ?? Math.max(20, m.y - 40) });
+  }
+  const names = placeNames(dots.map((m) => ({ x: m.x, y: m.y, name: m.name, always: m.on })), tags.map((t) => [t.tx - 44, t.ty - 14, t.tx + 44, t.ty + 14]));
+  const press = (f) => ({ onPointerDown: (e) => e.stopPropagation(), onClick: f, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } } });
+  const az = scene.current?.look.az ?? 0, told = flags.filter((m) => same(sel, m.sel)), unsure = low.some((x) => !x.sure);
+  const broken = { none: ['This browser can\'t show 3D', 'The map shows the same route. In the browser\'s settings, graphics acceleration may be turned off.'],
+    load: ['The 3D view could not be loaded', 'Is Sim Pilot still running? The map shows the same route.'], lost: ['The 3D view stopped', 'The graphics card was needed elsewhere. The map shows the same route.'] }[why];
+
+  return html`<div class="mapbox"><div class="mapbar bar3d">${lead}
+      <button title="Whole route" disabled=${!live} onClick=${() => scene.current.fit()}><${Icon} name="fit" /><span class="most">Whole route</span></button>
+      <button title="From above" disabled=${!live} onClick=${() => scene.current.fit(0, 90)}><${Icon} name="map" /><span class="more">From above</span></button>
+      <button class=${`push ${tall ? 'go' : ''}`} aria-pressed=${tall} title="Show every height twice as tall" onClick=${() => setPref('tall3d', !tall)}>2×<span class="more">height</span></button>
+      <button class="iconbtn" aria-label="Zoom out" title="Zoom out" disabled=${!live} onClick=${() => scene.current.zoom(1.5)}><${Icon} name="minus" /></button><button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${!live} onClick=${() => scene.current.zoom(1 / 1.5)}><${Icon} name="plus" /></button></div>
+    <div class="v3d" ref=${box} data-w=${w}><canvas key=${tries} ref=${canvas} aria-hidden="true"></canvas>
+      <svg ref=${over} tabindex="0" role="group" aria-label="The route in 3D. Arrow keys turn it, with Shift they slide it, plus and minus zoom." onPointerDown=${down} onPointerMove=${move} onPointerUp=${lift} onPointerCancel=${lift} onKeyDown=${keys} onContextMenu=${(e) => e.preventDefault()}>
+        ${dots.map((m, i) => { const n = names[i]; return html`<g key=${m.at} class="pick3d" tabindex="0" role="button" aria-pressed=${m.on} aria-label=${`${m.name}, ${Math.round(m.alt_ft).toLocaleString()} feet`} ...${press(() => select(m.sel))}><title>${m.name}</title>
+          <circle cx=${m.x} cy=${m.y} r="22" fill="transparent" /><path d=${`M${m.x} ${m.y - 9}l9 9l-9 9l-9-9z`} fill=${m.on ? 'var(--mag)' : 'var(--bg)'} stroke="var(--mag)" stroke-width="3" />${n && html`<text class="b" x=${n.x} y=${n.y} text-anchor=${n.anchor}>${m.name}</text>`}</g>`; })}
+        ${tags.map((t, i) => html`<path key=${`to${i}`} d=${`M${t.x} ${t.y}L${t.tx} ${t.ty}`} stroke="var(--bad)" stroke-width="2" />`)}
+        ${tags.map((t, i) => html`<g key=${`low${i}`} class="pick3d low" tabindex="0" role="button" aria-label=${t.message} ...${press(() => t.sel && select(t.sel))}><title>${t.message}</title>
+          <rect x=${t.tx - 44} y=${t.ty - 22} width="88" height="44" fill="transparent" /><rect x=${t.tx - 42} y=${t.ty - 13} width="84" height="26" rx="6" fill="var(--bg)" stroke="var(--bad)" stroke-width="2" /><text x=${t.tx} y=${t.ty + 5} text-anchor="middle">! Too low</text></g>`)}
+      </svg>
+      ${live && html`<button class="iconbtn north" aria-label="Turn north up" title="Turn north up" onClick=${() => scene.current.turn(-az, 0)}><svg viewBox="0 0 24 24" aria-hidden="true"><g transform=${`rotate(${(-az).toFixed(1)} 12 12)`}><path d="M12 2.5l4.5 9.5h-9z" fill="var(--ink)" /><path d="M12 21.5l4.5-9.5h-9z" fill="none" stroke="var(--ink)" stroke-width="1.5" /></g></svg><span aria-hidden="true">N</span></button>`}
+      ${broken ? html`<div class="v3dnote" role="status"><p><b>${broken[0]}</b></p><p class="soft">${broken[1]}</p>${why !== 'none' && html`<button onClick=${() => { drawn.current = null; setTries(tries + 1); }}>Try again</button>`}</div>`
+        : !live && html`<div class="v3dnote" role="status"><p>${error ? html`<b>The ground heights can't be fetched now</b>` : 'Getting the ground heights'}</p>${error && html`<p class="soft">It tries again by itself. The map shows the same route.</p>`}</div>`}
+      ${live && share < 1 && html`<p class="v3dstate small" role="status">${error ? 'Rough ground: the rest can\'t be fetched now' : 'Rough ground, details are coming'}</p>`}</div>
+    ${told.map((m) => html`<p class="small bad withicon v3dtold"><${Icon} name="alert" /><span>${m.message}</span></p>`)}
+    ${live && html`<p class="credit">${unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}The relief is approximate: the warnings come from a closer check. Ground: <a href="https://open-meteo.com/en/docs/elevation-api">Copernicus, through Open-Meteo</a>.</p>`}</div>`;
+}
+
+const clampWheel = (e) => Math.max(-240, Math.min(240, e.deltaY * (e.deltaMode ? 33 : 1) * (e.ctrlKey ? 5 : 1)));
