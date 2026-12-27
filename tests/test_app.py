@@ -800,7 +800,13 @@ class Served(unittest.TestCase):
         self.assertEqual(len(asked), len(set(asked)))  # nothing twice
         r, c = 5, 7
         self.assertAlmostEqual(done["heights"][r * done["cols"] + c], h.hill(round(done["lat"] + r * done["lat_step"], 3), round(done["lon"] + c * done["lon_step"], 3)), 0)
-        self.until(lambda: not relief.busy and not heights.busy)
+        def saved():
+            try:
+                with open(heights.path, encoding="utf-8") as f:
+                    return len(json.load(f)) >= len(done["heights"])
+            except FileNotFoundError:
+                return False
+        self.until(saved)  # it is written after the last answer
         again = store.Relief(store.Heights(self.data, fetch))(*self.SEEFELD)  # kept on disk
         self.assertEqual(again["missing"], 0)
 
