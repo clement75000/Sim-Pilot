@@ -388,7 +388,7 @@ class Sky(unittest.TestCase):
             [sunWords({ el: 20, az: 270 }), sunWords({ el: 20, az: 350 }, 10), sunWords({ el: 20, az: 270 }, 0), sunWords({ el: -3, az: 0 }), sunWords({ el: -30, az: 0 })],
             light({ el: -30, az: 0 }).sun, light({ el: 30, az: 90 }).up.map((v) => Math.round(v * 10) / 10 + 0)]));
         """ % json.dumps(module)
-        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), [
             [2, True, 66, 180], [-7, True, 30, 181], [11, True, 79], [1, False], False, None,
