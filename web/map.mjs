@@ -32,7 +32,7 @@ const PLANE = 'M0-14l2 3v7l11 6v3l-11-3v7l4 3v2l-6-1-6 1v-2l4-3v-7l-11 3v-3l11-6
 
 const remembered = () => { try { return localStorage.getItem('map') in LAYERS ? localStorage.getItem('map') : 'terrain'; } catch { return 'terrain'; } };
 
-export function MapView({ ed, sel, select, addPoint, legIndex }) {
+export function MapView({ ed, sel, select, addPoint, legIndex, lead }) {
   const [box, w] = useWidth();
   const svg = useRef(), drag = useRef(null), fitted = useRef(null);
   const [view, setView] = useState(null);
@@ -157,12 +157,12 @@ export function MapView({ ed, sel, select, addPoint, legIndex }) {
   const metres = (156543.03 * Math.cos((v.lat * Math.PI) / 180)) / 2 ** v.z;
   const bar = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000].find((m) => m / metres > 60) ?? 2000000;
 
-  return html`<div class="mapbox"><div class="mapbar">
+  return html`<div class="mapbox"><div class="mapbar">${lead}
       <button aria-pressed=${adding} class=${adding ? 'go' : ''} onClick=${() => setAdding(!adding)}><${Icon} name=${adding ? 'check' : 'pin'} />${adding ? 'Done adding' : 'Add waypoints'}</button>
       <button onClick=${() => { setFollow(false); fit(); }}><${Icon} name="fit" />Whole route</button>
       ${plane && html`<button onClick=${() => setView({ ...v, lat: plane.lat, lon: plane.lon })}><${Icon} name="plane" />Centre on aircraft</button>`}
       ${plane && html`<button aria-pressed=${follow} class=${follow ? 'go' : ''} onClick=${() => setFollow(!follow)}><${Icon} name="eye" />${follow ? 'Following' : 'Follow aircraft'}</button>`}
-      <button class="iconbtn" aria-label="Zoom out" title="Zoom out" onClick=${() => zoom(-1)}><${Icon} name="minus" /></button><button class="iconbtn" aria-label="Zoom in" title="Zoom in" onClick=${() => zoom(1)}><${Icon} name="plus" /></button>
+      <span class="keys"><button class="iconbtn" aria-label="Zoom out" title="Zoom out" onClick=${() => zoom(-1)}><${Icon} name="minus" /></button><button class="iconbtn" aria-label="Zoom in" title="Zoom in" onClick=${() => zoom(1)}><${Icon} name="plus" /></button></span>
       <select class="push" aria-label="Map background" value=${layer} onChange=${(e) => { setLayer(e.target.value); try { localStorage.setItem('map', e.target.value); } catch { /* only a convenience */ } }}>
         ${Object.entries(LAYERS).map(([k, l]) => html`<option value=${k} selected=${k === layer}>${l.name}</option>`)}</select></div>
     ${plane && html`<p class="small live" aria-live="off"><b>Flying</b>${plane.phase ? ` ${plane.phase}` : ''}, ${Math.round(plane.alt_ft ?? 0).toLocaleString()} ft, ${Math.round(plane.gs ?? 0)} kt</p>`}

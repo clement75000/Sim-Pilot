@@ -3,6 +3,7 @@ import { html, useState } from './vendor/preact-htm.mjs';
 import { call, filmStatus, freeName, removeShot, renameShot, renameWaypoint, reorder, setBeat, TAKEN } from './editor.mjs';
 import { Ask } from './ideas.mjs';
 import { MapView } from './map.mjs';
+import { View3D } from './view3d.mjs';
 import { Drawing, NewMove, Tested } from './take.mjs';
 import { Num, Pick, put, Text, Tick } from './parts.mjs';
 import { BEATS, clock, cueName, LEGS, legName, moveGroups, needs, title } from './words.mjs';
@@ -126,7 +127,7 @@ function Picked({ ed, sel, toList }) {
 }
 
 export function Flight({ ed, sel, select, ideas }) {
-  const [view, setView, narrow] = useFlightView();
+  const [view, setView, narrow] = useFlightView(), prefs = usePrefs();
   const sc = ed.scenario, on = sel?.kind === 'leg' ? sel.i : -1, here = { airport: sc.start?.airport ?? '', runway: sc.start?.runway ?? '' };
   const cruise = ed.library.profiles.find((p) => p.id === sc.aircraft)?.cruise ?? 100;
   const lastSample = ed.result?.samples?.at(-1);
@@ -167,7 +168,8 @@ export function Flight({ ed, sel, select, ideas }) {
         <details><summary class="withicon"><${Icon} name="pin" />Position</summary><div class="grid2"><${Num} label="Latitude" value=${p.lat} min=${-85} max=${85} set=${(v) => ed.edit((s) => { s.legs[i].points[n].lat = v; }, `wl${i}.${n}`)} /><${Num} label="Longitude" value=${p.lon} min=${-180} max=${180} set=${(v) => ed.edit((s) => { s.legs[i].points[n].lon = v; }, `wo${i}.${n}`)} /></div></details></li>`)}</ol>
       <div class="row"><button disabled=${!Number.isFinite(near.lat)} onClick=${() => { const p = l.points?.at(-1) ?? near; addPoint(+(p.lat + 0.03).toFixed(5), p.lon); }}><${Icon} name="plus" />Add a waypoint</button><span class="small soft">Or click it on the map.</span></div>`,
   })[l.do]?.();
-  const map = view !== 'list' && html`<div class="mapcol side"><${MapView} ed=${ed} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} />
+  const deep = prefs.pane === '3d', lead = html`<${Segments} label="Map or 3D" value=${deep ? '3d' : 'map'} options=${[['map', 'Map'], ['3d', '3D']]} set=${(v) => setPref('pane', v)} />`;
+  const map = view !== 'list' && html`<div class="mapcol side">${deep ? html`<${View3D} ed=${ed} sel=${sel} select=${select} lead=${lead} />` : html`<${MapView} ed=${ed} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} lead=${lead} />`}
     ${view === 'map' && html`<${Picked} ed=${ed} sel=${sel} toList=${() => setView(narrow ? 'list' : 'both')} />`}</div>`;
   return html`<div class="body split flight" data-view=${view}><div class="viewbar"><${Segments} label="Show" value=${view} options=${VIEWS} set=${setView} /></div>
     ${view !== 'map' && html`<div class="stack"><${Head} icon="route">Legs, in the order they are flown<//>

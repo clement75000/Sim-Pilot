@@ -117,6 +117,20 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag);flex:none;ma
 .body.flight[data-view=map] .mapcol{position:static}.body.flight[data-view=map] .map{height:max(360px,calc(100dvh - var(--top) - 230px))}
 .mapcol{display:grid;gap:12px;align-content:start}.picked{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:grid;gap:8px;background:var(--bg)}p.picked{padding:10px 12px}
 .mapbar{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-bottom:1px solid var(--line)}.mapbar select{width:auto}
+/* The 3D view stands where the map does, as tall. Its names are drawn over the canvas. */
+.v3d{position:relative;height:min(560px,70vh);background:var(--page);overflow:hidden}
+.v3d canvas,.v3d>svg{position:absolute;inset:0;width:100%;height:100%;display:block}.v3d>svg{user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab}.v3d>svg:active{cursor:grabbing}
+.v3d text{font:700 13px B612,Verdana,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px}.v3d .low text{fill:var(--bad);stroke:none}
+.pick3d{cursor:pointer}.v3d :focus-visible{outline:3px solid var(--mag);outline-offset:-2px}
+.v3d .north{position:absolute;top:8px;right:8px;flex-direction:column;gap:0;padding:0;font-size:13px;line-height:1}.north svg{width:22px;height:22px}
+.v3dnote{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;padding:24px;text-align:center}
+.v3dstate{position:absolute;left:8px;bottom:8px;padding:4px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}.v3dtold{padding:8px;border-top:1px solid var(--line)}
+.body.flight[data-view=map] .v3d{height:max(360px,calc(100dvh - var(--top) - 230px))}
+.mapbar .segments label{min-height:38px}.mapbar .keys{display:flex;gap:8px}
+/* One row at every width: the words go first, the icons and their names for a screen reader stay. */
+.mapbox{container-type:inline-size}.bar3d button{padding-inline:12px}.bar3d .iconbtn{padding:0}
+@container(max-width:680px){.bar3d .more{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@container(max-width:440px){.bar3d{gap:4px}.bar3d .most{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.bar3d button{width:44px;padding:0}.bar3d .segments label{padding:0 9px}}
 .credit{font-size:13px;padding:4px 8px;color:var(--soft)}.credit a{color:inherit}
 .found button{box-shadow:none;font-weight:400;width:100%;justify-content:flex-start;text-align:left;border-color:var(--line);border-radius:0;margin-top:-1px}
 details summary{cursor:pointer;min-height:32px}

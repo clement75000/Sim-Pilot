@@ -150,4 +150,4 @@ OpenStreetMap (choose "No map" to stop that). What you ask, and the flight, go t
 
 ## Licence
 
-GPL-3.0. Preact and htm (MIT and Apache-2.0) and the B612 font (OFL) are in `web/vendor`, with their licences.
+GPL-3.0. Preact and htm (MIT and Apache-2.0), three.js (MIT) and the B612 font (OFL) are in `web/vendor`, with their licences.
