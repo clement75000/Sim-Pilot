@@ -377,16 +377,19 @@ class Heights:
     def __init__(self, folder, fetch=open_meteo):
         self.path, self.fetch = os.path.join(folder, "heights.json"), fetch
         self.known, self.queue, self.error, self.retry = {}, {}, None, 0.0
-        self.lock, self.busy = threading.Lock(), False
+        self.lock, self.saving, self.busy = threading.Lock(), threading.Lock(), False
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.known = {k: v for k, v in json.load(f).items() if plan.number(v)}
         except (OSError, ValueError, AttributeError):
             pass
 
+    def key(self, lat, lon):
+        return f"{round(lat * self.GRID)},{round(lon * self.GRID)}"
+
     def __call__(self, points):
         with self.lock:
-            keys = [f"{round(a * self.GRID)},{round(b * self.GRID)}" for a, b in points]
+            keys = [self.key(a, b) for a, b in points]
             # The newest question first. Points of much older routes are not worth fetching any more.
             wanted = [k for k in dict.fromkeys([*keys, *self.queue]) if k not in self.known]
             self.queue = dict.fromkeys(wanted[:3000])
@@ -401,12 +404,9 @@ class Heights:
                 part = list(self.queue)[:100]
                 if not part:
                     self.busy = False
-                    known = dict(self.known)
                     break
             try:
-                got = self.fetch([tuple(int(x) / self.GRID for x in k.split(",")) for k in part])
-                if len(got) != len(part) or not all(plan.number(g) for g in got):
-                    raise ValueError("an incomplete answer")
+                got = self.get(part)
             except Exception as e:  # the network, or a strange answer: say so, and try again later
                 with self.lock:
                     self.error, self.retry, self.busy = str(e), time.time() + 30, False
@@ -416,15 +416,118 @@ class Heights:
                 self.known.update(zip(part, got))
                 for k in part:
                     self.queue.pop(k, None)
-        try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            write_file(self.path, json.dumps(known).encode())
-        except OSError:
-            pass  # only a cache
+        self.save()
+
+    def get(self, keys):
+        """Asks the service, now, for the heights at these keys: all of them, or an error."""
+        got = self.fetch([tuple(int(x) / self.GRID for x in k.split(",")) for k in keys])
+        if len(got) != len(keys) or not all(plan.number(g) for g in got):
+            raise ValueError("an incomplete answer")
+        return got
+
+    def save(self):
+        with self.saving:
+            with self.lock:
+                known = dict(self.known)
+            try:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                write_file(self.path, json.dumps(known).encode())
+            except OSError:
+                pass  # only a cache
 
     def state(self):
         with self.lock:
             return {"fetching": self.busy, "error": self.error}
+
+
+class Relief:
+    """The ground around a route, as a grid of heights to draw. It is only a picture: the safety check
+    asks `Heights` for its own points, and this never makes them wait. It has a thread of its own, stands
+    aside while the check is fetching or the service is failing it, and a failure here is not one there.
+    What it fetches goes into the same memory."""
+
+    MOST = 4000  # points in a grid
+    STEPS = (*range(1, 16), *(k * 2 ** n for n in range(1, 10) for k in range(8, 16)), 8192)  # in 0.001°
+    COARSE = 4  # every 4th row and column comes first, then every 2nd, then the rest
+
+    def __init__(self, heights, pace=1.0):
+        self.heights, self.pace = heights, pace  # seconds between two questions to the service
+        self.queue, self.error, self.retry = [], None, 0.0
+        self.lock, self.busy = threading.Lock(), False
+
+    def grid(self, south, west, north, east):
+        """The grid that covers this box with room around it: (first row, first column, row step, column step,
+        rows, columns), in 0.001°. It keeps to fixed lines, so a waypoint moved a little keeps the same grid."""
+        if east < west:  # across the 180° line
+            east += 360
+        shrink = max(math.cos(math.radians(round((south + north) / 2))), 0.05)  # a degree of longitude is this much shorter
+        side = max(0.02, 0.15 * max(north - south, (east - west) * shrink))
+        south, north = max(-90, south - side), min(90, north + side)
+        west, east = west - side / shrink, east + side / shrink
+        if east - west > 360:
+            west, east = -180, 180
+        unit = self.heights.GRID
+        for step in self.STEPS:
+            across = min(self.STEPS, key=lambda s: abs(s - step / shrink))
+            down, over = step * self.COARSE, across * self.COARSE
+            row, col = max(math.floor(south * unit / down) * down, -90 * unit), math.floor(west * unit / over) * over
+            rows = math.ceil((north * unit - row) / down) * self.COARSE + 1
+            cols = math.ceil((east * unit - col) / over) * self.COARSE + 1
+            while row + (rows - 1) * step > 90 * unit:  # not past the pole
+                rows -= 1
+            if rows * cols <= self.MOST:
+                break
+        return row, col, step, across, rows, cols
+
+    def __call__(self, south, west, north, east):
+        """Never waits. `heights` are in metres, row by row from the south-west corner, None where not known yet.
+        `lon` may pass 180 for a route across that line."""
+        row, col, down, over, rows, cols = self.grid(south, west, north, east)
+        unit = self.heights.GRID
+        turn = 360 * unit
+        spots = [(r, c, f"{row + r * down},{(col + c * over + turn // 2) % turn - turn // 2}") for r in range(rows) for c in range(cols)]
+        with self.heights.lock:
+            known = [self.heights.known.get(k) for _, _, k in spots]
+            failing = self.heights.error
+        def when(spot):
+            r, c, _ = spot
+            return 0 if not (r % 4 or c % 4) else 1 if not (r % 2 or c % 2) else 2
+        missing = sorted((s for s, z in zip(spots, known) if z is None), key=when)
+        with self.lock:
+            self.queue = list(dict.fromkeys(k for _, _, k in missing))  # only the newest question is worth fetching
+            if self.queue and not self.busy and time.time() >= self.retry:
+                self.busy = True
+                threading.Thread(target=self.work, daemon=True).start()
+            state = {"fetching": self.busy, "error": self.error or (failing if missing else None)}
+        return {"lat": row / unit, "lon": col / unit, "lat_step": down / unit, "lon_step": over / unit, "rows": rows, "cols": cols,
+                "heights": known, "missing": len(missing), **state}
+
+    def work(self):
+        learned = False
+        while True:
+            while self.heights.busy or time.time() < self.heights.retry:  # the safety check goes first
+                time.sleep(0.05)
+            with self.lock:
+                part = self.queue[:100]
+                if not part:
+                    self.busy = False
+                    break
+            try:
+                got = self.heights.get(part)
+            except Exception as e:  # the network, or too many questions: the picture can wait
+                with self.lock:
+                    self.error, self.retry, self.busy = str(e), time.time() + 60, False
+                break
+            learned = True
+            with self.heights.lock:
+                self.heights.known.update(zip(part, got))
+            with self.lock:
+                self.error = None
+                gone = set(part)
+                self.queue = [k for k in self.queue if k not in gone]
+            time.sleep(self.pace)
+        if learned:
+            self.heights.save()
 
 
 class Airports:
