@@ -2,7 +2,8 @@
 // on the timeline or in the list. What is too low comes from the plan's own check, never from the relief drawn here.
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.mjs';
 import { call } from './editor.mjs';
-import { placeNames } from './map.mjs';
+import { PLANE, placeNames } from './map.mjs';
+import { light, moment as momentOf, sunAt, sunWords } from './sky.mjs';
 import { useWidth } from './parts.mjs';
 import { clock } from './words.mjs';
 import { Icon, setPref, useMedia, usePrefs } from './shell.mjs';
@@ -41,6 +42,31 @@ function useGround(places) {
     return () => { gone = true; clearTimeout(timer); };
   }, [query]);
   return state;
+}
+
+/** The place's time zone; null until it is known. */
+function useZone(place) {
+  const [zone, setZone] = useState(null), at = Number.isFinite(place?.lat) && Number.isFinite(place?.lon) ? `lat=${place.lat.toFixed(1)}&lon=${place.lon.toFixed(1)}` : null;
+  useEffect(() => {
+    let gone = false;
+    setZone(null);
+    if (at) call('GET', `zone?${at}`).then((r) => { if (!gone) setZone(r.zone); }, () => {});
+    return () => { gone = true; };
+  }, [at]);
+  return zone;
+}
+
+/** The path of the latest flight, asked again every 10 s while the aircraft flies and once it has landed. */
+function useFlown(run, flying) {
+  const [path, setPath] = useState([]);
+  useEffect(() => {
+    if (!run) return undefined;
+    let gone = false, timer = null;
+    const ask = () => { call('GET', `flown/${encodeURIComponent(run)}`).then((r) => { if (!gone) setPath(r.path); }, () => {}); if (flying) timer = setTimeout(ask, 10000); };
+    ask();
+    return () => { gone = true; clearTimeout(timer); };
+  }, [run, flying]);
+  return path;
 }
 
 /** The page's colours as plain ones: three.js can't read light-dark(). */
@@ -95,6 +121,12 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
   // In the large view a selected shot is shown as its camera would film it, moment by moment.
   const cam = big && shotT !== null ? { shot: sc.shots[sel.i], take: ed.library?.takes[sc.shots[sel.i]?.take]?.take, t0: shotT, t1: shotT + shot.sec } : null, camKey = JSON.stringify(cam);
   const [u, setU] = useState(0), [playing, setPlaying] = useState(false), pane = useRef(null);
+  // The sun at the moment of what is selected, else at the start; and the clouds of the Scene tab.
+  const day = prefs.sky3d !== false, zone = useZone(sc.place), at0 = sc.date && sc.time && Number.isFinite(sc.place?.lon) ? momentOf(sc.date, sc.time, zone, sc.place.lon) : null;
+  const sunT = cam ? cam.t0 : moment ?? 0, sun = at0 && sunAt(at0.ms + sunT * 1000, sc.place.lat, sc.place.lon), base = sc.weather?.above_ground ? (samples[0].ground_ft ?? 0) / 3.28084 : 0;
+  const clouds = (sc.weather?.clouds ?? []).filter((c) => c.cover > 0 && c.top_m > c.bottom_m).map((c) => ({ bottom: base + c.bottom_m, top: base + c.top_m, cover: Math.min(1, c.cover), density: c.density ?? 0.8 }));
+  const weather = sun && { light: light(sun, Math.max(0, ...clouds.map((c) => c.cover))), clouds, haze: sc.weather?.haze }, skyKey = JSON.stringify(weather);
+  const plane = ed.plane, flown = useFlown(ed.run, !!plane), [follow, setFollow] = useState(false);
   const film = shotT === null ? [] : [{ ...near(shotT), name: sc.shots[sel.i]?.name ?? 'Shot' }];
   const route = { samples, runways, marks: [...marks, ...flags, ...film], low: low.flatMap(({ p, sure }) => p.spans.map(([from, to]) => ({ from, to, sure }))) };
 
@@ -144,6 +176,12 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
   }, [playing]);
+  useEffect(() => { if (ready && scene.current.ground) scene.current.setSky(weather, day); }, [skyKey, day, ready, ground, floor]);
+  useEffect(() => {
+    if (!ready || !scene.current.ground) return;
+    scene.current.setFlown(plane ? [...flown, [plane.lat, plane.lon, plane.alt_ft ?? 0]] : flown, !!plane, palette(box.current));
+    if (!plane) setFollow(false);
+  }, [flown, plane, ready, ground, floor, prefs.theme, dark]);
   // Along the route: from behind and above the path, at what is selected, and again at the next thing selected.
   const go = moment ?? flags[0]?.t ?? ed.result.waypoints[0]?.t ?? 0;
   useEffect(() => { if (along && ready && scene.current.ground) { if (scene.current.shot) scene.current.fitShot(camWidth(box.current.clientWidth) + 20); else scene.current.along(go); } }, [along, go, ready, !!ground, shape, camKey]);
@@ -189,13 +227,16 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
   const tags = [];
   for (const m of warn) {
     const { w: W, h: H } = scene.current, ys = [-40, -72, -104, 40, 72, 104].map((d) => m.y + d), xs = [0, -92, 92].map((d) => Math.max(48, Math.min(W - 48, m.x + d)));
-    const open = ([x, y]) => y > 18 && y < H - 18 && !(x > W - 160 && y < 124) && !(card && x < card.w + 56 && y > H - card.h - 32) && !tags.some((o) => Math.abs(o.tx - x) < 90 && Math.abs(o.ty - y) < 32); // the corner has its buttons
+    const open = ([x, y]) => y > 18 && y < H - 18 && !(x > W - 160 && y < (sun ? 176 : 124)) && !(plane && (W < 560 ? x < 190 && y < 72 : x > W - 220 && y > H - 104)) && !(card && x < card.w + 56 && y > H - card.h - 32) && !tags.some((o) => Math.abs(o.tx - x) < 90 && Math.abs(o.ty - y) < 32); // the corner has its buttons
     const all = xs.flatMap((x) => ys.map((y) => [x, y])), best = all.find((q) => open(q) && !dots.some((d) => Math.abs(d.x - q[0]) < 56 && Math.abs(d.y - q[1]) < 26)) ?? all.find(open) ?? [xs[0], Math.max(20, ys[0])];
     tags.push({ ...m, tx: best[0], ty: best[1] });
   }
   const names = placeNames(dots.map((m) => ({ x: m.x, y: m.y, name: m.name, always: m.on })), [...tags.map((t) => [t.tx - 44, t.ty - 14, t.tx + 44, t.ty + 14]), ...(card ? [[0, scene.current.h - card.h - 16, card.w + 16, scene.current.h]] : [])]);
   const lastSpot = film.length ? spots[marks.length + flags.length] : null, seenShot = live && !card && inside(lastSpot) ? lastSpot : null;
-  const now3d = card && scene.current.filmSpots();
+  const now3d = card && scene.current.filmSpots(), pp = live && scene.current.plane ? scene.current.spot(scene.current.plane) : null, following = follow && !!scene.current?.following;
+  // The way the shot's camera looks, to say where the sun is in its picture.
+  const v = card && scene.current.view, to = v ? (Math.atan2(v.to[0] - v.eye[0], v.eye[2] - v.to[2]) * 180) / Math.PI : null;
+  const clockAt = at0 && new Date(at0.ms + at0.add + sunT * 1000).toISOString().slice(11, 16);
   const press = (f) => ({ onPointerDown: (e) => e.stopPropagation(), onClick: f, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } } });
   const az = scene.current?.look.az ?? 0, told = flags.filter((m) => same(sel, m.sel)), unsure = low.some((x) => !x.sure);
   const broken = { none: ['This browser can\'t show 3D', 'The map shows the same route. In the browser\'s settings, graphics acceleration may be turned off.'],
@@ -215,11 +256,14 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
         ${now3d && html`<g class="nowcam" role="img" aria-label="The camera and the aircraft at this moment">${inside(now3d.eye) && inside(now3d.craft) && !now3d.inside && html`<path d=${`M${now3d.eye.x} ${now3d.eye.y}L${now3d.craft.x} ${now3d.craft.y}`} stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4" />`}
           ${inside(now3d.craft) && !now3d.inside && !(scene.current.atShot && !scene.current.still) && html`<path d=${`M${now3d.craft.x} ${now3d.craft.y - 6}l5 10h-10z`} fill="var(--mag)" stroke="var(--bg)" stroke-width="1.5" />`}
           ${inside(now3d.eye) && html`<circle cx=${now3d.eye.x} cy=${now3d.eye.y} r="7" fill="var(--high)" stroke="var(--ink)" stroke-width="2.5" /><text x=${now3d.eye.x} y=${now3d.eye.y + 24} text-anchor="middle">Camera</text>`}</g>`}
+        ${inside(pp) && html`<path class="plane3d" role="img" aria-label="The aircraft now" d=${PLANE} transform=${`translate(${pp.x} ${pp.y}) rotate(${(plane?.hdg ?? plane?.track ?? 0) - scene.current.look.az})`} fill="var(--ink)" stroke="var(--bg)" stroke-width="2" stroke-linejoin="round" />`}
         ${tags.map((t, i) => html`<path key=${`to${i}`} d=${`M${t.x} ${t.y}L${t.tx} ${t.ty}`} stroke="var(--bad)" stroke-width="2" />`)}
         ${tags.map((t, i) => html`<g key=${`low${i}`} class="pick3d low" tabindex="0" role="button" aria-label=${t.message} ...${press(() => t.sel && select(t.sel))}><title>${t.message}</title>
           <rect x=${t.tx - 44} y=${t.ty - 22} width="88" height="44" fill="transparent" /><rect x=${t.tx - 42} y=${t.ty - 13} width="84" height="26" rx="6" fill="var(--bg)" stroke="var(--bad)" stroke-width="2" /><text x=${t.tx} y=${t.ty + 5} text-anchor="middle">! Too low</text></g>`)}
       </svg>
-      <div class="corner">${corner}${live && html`<button class="iconbtn north" aria-label="Turn north up" title="Turn north up" onClick=${() => scene.current.turn(-az, 0)}><svg viewBox="0 0 24 24" aria-hidden="true"><g transform=${`rotate(${(-az).toFixed(1)} 12 12)`}><path d="M12 2.5l4.5 9.5h-9z" fill="var(--ink)" /><path d="M12 21.5l4.5-9.5h-9z" fill="none" stroke="var(--ink)" stroke-width="1.5" /></g></svg><span aria-hidden="true">N</span></button>`}</div>
+      <div class="corner">${corner}${live && html`<button class="iconbtn north" aria-label="Turn north up" title="Turn north up" onClick=${() => scene.current.turn(-az, 0)}><svg viewBox="0 0 24 24" aria-hidden="true"><g transform=${`rotate(${(-az).toFixed(1)} 12 12)`}><path d="M12 2.5l4.5 9.5h-9z" fill="var(--ink)" /><path d="M12 21.5l4.5-9.5h-9z" fill="none" stroke="var(--ink)" stroke-width="1.5" /></g></svg><span aria-hidden="true">N</span></button>`}
+        ${live && sun && html`<button class="iconbtn" aria-pressed=${day} aria-label="Sun and clouds" title=${`Sun and clouds, as in Scene. ${sunWords(sun)}`} onClick=${() => setPref('sky3d', !day)}><${Icon} name="cloud" /></button>`}</div>
+      ${live && plane && html`<div class="fly3d small"><p><b>Flying</b>${plane.phase ? ` ${plane.phase}` : ''}, ${Math.round(plane.alt_ft ?? 0).toLocaleString()} ft</p><button aria-pressed=${following} onClick=${() => { free(); scene.current.follow(!following); setFollow(!following); }}><${Icon} name="plane" />${following ? 'Following' : 'Follow'}</button></div>`}
       ${card && html`<div class="shotcam" role="group" aria-label="What the shot's camera sees"><div class="pane" ref=${pane} role="img" aria-label="About what the camera sees">${!now3d && html`<p class="small">This camera is a part of the aircraft: it can't be shown here.</p>`}</div>
         <div><button class="iconbtn" aria-label=${playing ? 'Pause' : 'Play the shot'} title=${playing ? 'Pause' : 'Play the shot'} onClick=${() => setPlaying(!playing)}><${Icon} name=${playing ? 'pause' : 'play'} /></button>
           <input type="range" min="0" max="1" step="0.01" value=${u} aria-label="Moment of the shot" aria-valuetext=${`${Math.round(u * shot.sec)} of ${Math.round(shot.sec)} seconds`} onInput=${(e) => { setPlaying(false); setU(+e.target.value); }} /><span class="small" aria-hidden="true">${Math.round(u * shot.sec)} s</span></div></div>`}
@@ -227,7 +271,7 @@ function Drawn({ ed, sel, select, lead, corner, big, close: along = false, setCl
         : !live && html`<div class="v3dnote" role="status"><p>${error ? html`<b>The ground heights can't be fetched now</b>` : 'Getting the ground heights'}</p>${error && html`<p class="soft">It tries again by itself. The map shows the same route.</p>`}</div>`}
       ${live && waiting && html`<p class="v3dstate small" role="status">${error ? 'The ground around the new route can\'t be fetched now' : 'Getting the ground around the new route'}</p>`}</div>
     ${!big && told.map((m) => html`<p class="small bad withicon v3dtold"><${Icon} name="alert" /><span>${m.message}</span></p>`)}
-    ${live && html`<p class="credit">${!big && unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}${big ? 'Ground, approximate: ' : 'The relief is approximate: the warnings come from a closer check. Ground: '}<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles and their sources</a></p>`}</div>`;
+    ${live && html`<p class="credit">${sun && (day || card) && html`<span>${sunWords(sun, to)}, ${clockAt}${at0.sure ? '' : ' (time zone estimated)'}.${sc.weather ? '' : ' Live weather: its clouds can\'t be shown.'} </span>`}${flown.length > 1 && html`<span>${(prefs.theme === 'system' || !prefs.theme ? dark : prefs.theme === 'dark') ? 'White' : 'Dark'} line: as ${plane ? 'it flies' : 'last flown'}. </span>`}${!big && unsure && html`<b>Dashed red</b>: may be too low, but the runway is only estimated. `}${big ? 'Ground, approximate: ' : 'The relief is approximate: the warnings come from a closer check. Ground: '}<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles and their sources</a></p>`}</div>`;
 }
 
 const clampWheel = (e) => Math.max(-240, Math.min(240, e.deltaY * (e.deltaMode ? 33 : 1) * (e.ctrlKey ? 5 : 1)));

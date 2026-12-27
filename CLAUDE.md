@@ -25,7 +25,7 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   the app remembers, since two places to choose it would overwrite each other.
 - `web/`: Preact and htm without a build step. `editor.mjs` is the state (undo, saving, conflicts).
   `view3d.mjs` is the 3D view beside the map and `scene3d.mjs` its drawing: only it loads three.js, when 3D is first opened.
-  `camera.mjs` works out where a shot's camera is, for the flat drawing and for 3D.
+  `camera.mjs` works out where a shot's camera is, for the flat drawing and for 3D; `sky.mjs` where the sun is and its light.
   `take.mjs` draws, asks for and tests camera moves. `sounds.mjs` is the Sounds tab, `publish.mjs` the Publish tab; `reader.mjs` shows a Markdown file with Copy keys (`md.mjs` in copy mode).
 - `.claude/settings.json`: enables the skill (`media`) and the UI skills (`ui:design`, `ui:verify`) here, from the `claude-skills` marketplace.
 - `tests/`: `python -B -m unittest discover -s tests`. `fake_claude.py` stands in for Claude Code.
