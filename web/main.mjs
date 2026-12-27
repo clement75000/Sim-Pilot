@@ -65,6 +65,28 @@ const SAVED_ICON = { saved: 'check', waiting: 'cloud', saving: 'cloud', failed: 
 function Plan({ run }) {
   const [ed, setEd] = useState(null), [, tick] = useState(0), [why, setWhy] = useState(''), [tab, setTab] = useState(null), [sel, setSel] = useState(null), [all, setAll] = useState(false), [preview, setPreview] = useState(null);
   const prefs = usePrefs(), wide = useMedia('(min-width: 1280px)'), [talkOpen, setTalkOpen] = useState(false), [know, setKnow] = useState(false);
+  // The Flight tab's large view, and how far the page was scrolled before it.
+  const [big, setBig] = useState(false), scrolled = useRef(0), enlarged = big && tab === 'flight';
+  // Close to what is selected; 3D although the map is what is usually shown; and whether it was opened from the Shots tab.
+  const [close, setClose] = useState(false), [deep, setDeep] = useState(false), fromShots = useRef(false);
+  const resize = (on, { shots = false, stay = false } = {}) => {
+    const el = document.querySelector('.content'), back = !on && fromShots.current && !stay;
+    if (on) scrolled.current = el.scrollTop;
+    fromShots.current = on && shots;
+    if (shots) setTab('flight'); else if (back) setTab('shots');
+    setClose(shots);
+    setDeep(shots);
+    setBig(on);
+    setTalkOpen(false);
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.scrollTop = on ? 0 : scrolled.current; document.querySelector(back ? '.see3d' : '.sizebtn')?.focus({ preventScroll: !back }); }));
+  };
+  useEffect(() => { if (tab !== 'flight') { setBig(false); setClose(false); setDeep(false); fromShots.current = false; } }, [tab]);
+  useEffect(() => {
+    if (!enlarged) return undefined;
+    const esc = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) resize(false); };
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [enlarged]);
   // One draft for Claude, whether typed under the steps or in the conversation: Invent uses it too.
   const [draft, setDraft] = useState('');
   const [post, setPost] = useState(null); // what is left to post, for the Publish tab's badge
@@ -100,7 +122,7 @@ function Plan({ run }) {
   if (why) return html`<${Shell} page="flights" run=${run} crumbs=${crumbs}><div class="page"><div class="panel empty"><${Head} icon="alert">This flight can't be opened<//><p class="bad">${why}</p><a class="button" href="#/"><${Icon} name="back" />Back to the flights</a></div></div><//>`;
   if (!ed) return html`<${Shell} page="flights" run=${run} crumbs=${crumbs}><div class="page"><p class="soft">Opening the flight</p></div><//>`;
 
-  const select = (s, go) => { setSel(s); if (s && (go || s.kind === 'shot' || s.p !== undefined || s.kind === 'leg')) setTab(s.kind === 'shot' ? 'shots' : 'flight'); };
+  const select = (s, go) => { setSel(s); if (s && !enlarged && (go || s.kind === 'shot' || s.p !== undefined || s.kind === 'leg')) setTab(s.kind === 'shot' ? 'shots' : 'flight'); };
   const goTo = (p) => {
     const m = /^(legs|shots)\[(\d+)\](?:\.points\[(\d+)\])?/.exec(p.at);
     if (m) select(m[1] === 'shots' ? { kind: 'shot', i: +m[2] } : { kind: 'leg', i: +m[2], ...(m[3] && { p: +m[3] }) }, true);
@@ -113,36 +135,38 @@ function Plan({ run }) {
   const flush = async () => { await ed.save(); if (ed.saved !== 'saved') throw new Error('Your changes are not saved yet. Settle that first, then send it again.'); };
   const ask = async (say) => { await flush(); await call('POST', `work/${encodeURIComponent(run)}`, { step: 'ask', say, allow: [] }); look(); setTab('work'); };
   const shownEd = preview ? { scenario: preview.scenario, result: preview.result, edit() {} } : ed;
+  const large = { on: enlarged, toggle: (stay) => resize(!enlarged, { stay }), see: () => resize(true, { shots: true }), close, setClose, deep, flat: () => setDeep(false), preview, shown: preview ? { ...shownEd, run: ed.run, film: ed.film, library: ed.library } : ed, toShots: () => (fromShots.current ? resize(false) : setTab('shots')),
+    strip: html`<${Strip} docked ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`, ideas: html`<${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />` };
   const Section = { story: Story, scene: Scene, flight: Flight, shots: Shots }[tab];
   const v = ed.verdict, skipped = v?.notes.some((n) => /not checked/.test(n));
-  const talk = wide ? prefs.talk : talkOpen, toggle = () => (wide ? setPref('talk', !prefs.talk) : setTalkOpen(!talkOpen));
+  const talk = !enlarged && (wide ? prefs.talk : talkOpen), toggle = () => (enlarged ? (resize(false), wide ? setPref('talk', true) : setTalkOpen(true)) : wide ? setPref('talk', !prefs.talk) : setTalkOpen(!talkOpen));
   const actions = html`<span class=${`small saved ${ed.saved === 'failed' || ed.saved === 'conflict' ? 'bad' : 'soft'}`} role="status"><${Icon} name=${SAVED_ICON[ed.saved]} /><span>${SAVED[ed.saved]}</span></span>
     <span class="wide-only"><${Meter} run=${run} /></span>
     <button type="button" class="iconbtn" aria-label="Undo" disabled=${!ed.past.length} onClick=${() => ed.undo()}><${Icon} name="undo" /></button>
     <button type="button" class="iconbtn" aria-label="Redo" disabled=${!ed.future.length} onClick=${() => ed.redo()}><${Icon} name="redo" /></button>
     <button type="button" class="talkbtn" aria-pressed=${talk} aria-controls="talk" onClick=${toggle}><${Icon} name="chat" /><span class="label">Conversation</span>${(busy || question) && html`<span class="dot" role="img" aria-label=${busy ? 'Claude is working' : 'Claude is waiting for you'}></span>`}</button>`;
-  return html`<${Shell} page="flights" run=${run} crumbs=${crumbs} actions=${actions} meter=${false} dense=${wide && talk}><div class="workspace" data-talk=${talk}><div class="desk">
+  return html`<${Shell} page="flights" run=${run} crumbs=${crumbs} actions=${actions} meter=${false} dense=${enlarged || (wide && talk)}><div class="workspace" data-talk=${talk}><div class="desk" data-large=${enlarged}>
     ${ed.saved === 'conflict' && html`<div class="conflict row" role="alert"><${Icon} name="alert" /><p>This flight was changed outside the app, perhaps by Claude Code, while you had changes of your own.</p><button onClick=${() => ed.takeTheirs()}><${Icon} name="get" />Load that version</button><button onClick=${() => ed.keepMine()}><${Icon} name="check" />Keep mine</button></div>`}
     ${ed.offline && html`<div class="conflict bad row" role="alert"><${Icon} name="alert" /><p>${ed.offline}</p></div>`}
     ${preview && html`<div class="conflict row" role="status"><${Icon} name="eye" /><p>Preview: <b>${preview.title}</b>. Nothing is changed yet.</p><button onClick=${() => setPreview(null)}><${Icon} name="back" />Back to mine</button></div>`}
     <div class="tabs" role="tablist">${TABS.map(([k, n, icon, short]) => { const c = bad.filter((p) => tabOf(p.at) === k).length; return html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}><${Icon} name=${icon} /><span class="tl" data-t=${n} data-short=${short ? 'true' : undefined}>${n}</span>${short && html`<span class="tl short" data-t=${short}>${short}</span>`}${c > 0 && html`<span class="n" aria-label=${`${c} to fix`}>${c}</span>`}${k === 'sounds' && !c && toFind > 0 && html`<span class="n todo" aria-label=${`${toFind} to find`}>${toFind}</span>`}${k === 'publish' && post?.places > 0 && html`<span class="n todo" title=${`${post.places} place${post.places === 1 ? '' : 's'} left to post${post.holes ? `, ${post.holes} placeholder${post.holes === 1 ? '' : 's'} to fill in` : ''}`} aria-label=${`${post.places} left to post`}>${post.places}</span>`}</button>`; })}</div>
     ${question && tab !== 'work' && html`<div class="conflict row" role="status"><${Icon} name="chat" /><p>${question}</p><button onClick=${() => setTab('work')}><${Icon} name="chat" />Answer</button></div>`}
-    ${(TIMELINE.includes(tab) || preview || ed.plane) && html`<${Strip} ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`}
-    <${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />
-    ${planning && html`<div class="status">${!r ? html`<ul><li>Working out the flight</li></ul>` : bad.length ? html`<ul>${shown.map((p) => html`<li class="withicon bad"><${Icon} name="alert" /><button onClick=${() => goTo(p)}>${p.message}</button></li>`)}
+    ${!enlarged && (TIMELINE.includes(tab) || preview || ed.plane) && html`<${Strip} ed=${shownEd} sel=${preview ? null : sel} select=${preview ? () => {} : select} />`}
+    ${!enlarged && html`<${Ideas} ideas=${ideas} ed=${ed} preview=${preview} setPreview=${setPreview} />`}
+    ${planning && !enlarged && html`<div class="status">${!r ? html`<ul><li>Working out the flight</li></ul>` : bad.length ? html`<ul>${shown.map((p) => html`<li class="withicon bad"><${Icon} name="alert" /><button onClick=${() => goTo(p)}>${p.message}</button></li>`)}
         ${bad.length > 3 && html`<li><button style=${{ color: 'var(--ink)' }} aria-expanded=${all} onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show ${bad.length - 3} more`}</button></li>`}</ul>`
       : html`<ul><li class="withicon good"><${Icon} name="done" /><span><b>Nothing left to fix here.</b> <span id="check-what" class="small soft explain">The full check also asks the simulator and the installed aircraft.</span></span></li></ul>`}
       <div class="statusacts">${known > 0 && html`<button type="button" class="knowbtn" aria-expanded=${know} aria-controls="know" onClick=${() => setKnow(!know)}><${Icon} name="info" />${known} thing${known === 1 ? '' : 's'} to know<${Icon} name="chevron" /></button>`}
         ${bad.length > 0 && html`<${Ask} ideas=${ideas} kind="fix">Fix these with Claude<//>`}
         <button class=${bad.length ? '' : 'go'} aria-describedby=${bad.length ? null : 'check-what'} disabled=${ed.checking || ed.saved === 'conflict'} onClick=${() => ed.check()}><${Icon} name="done" />${ed.checking ? 'Checking' : 'Run the full check'}</button></div>
       ${know && known > 0 && html`<ul id="know" class="know small">${heights.error && html`<li>Ground heights can't be fetched now, so the hatched parts are not checked against the terrain. It tries again by itself.</li>`}${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul>`}</div>`}
-    ${planning && v && html`<div class="verdict" role="status"><div class="row"><${Head} icon=${!v.ok ? 'alert' : skipped ? 'info' : 'done'}>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}<//><button class="push" onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}><${Icon} name="close" />Close</button></div>
+    ${planning && !enlarged && v && html`<div class="verdict" role="status"><div class="row"><${Head} icon=${!v.ok ? 'alert' : skipped ? 'info' : 'done'}>${!v.ok ? 'The full check found problems' : skipped ? 'Passed, but some of it was not checked' : 'This flight can be flown'}<//><button class="push" onClick=${() => { ed.verdict = null; tick((n) => n + 1); }}><${Icon} name="close" />Close</button></div>
       <ul>${v.problems.map((p) => html`<li>${p}</li>`)}${v.notes.map((n) => html`<li class="small">${n}</li>`)}</ul></div>`}
     <main role="tabpanel">${tab === 'work' ? html`<${Work} run=${run} work=${work} look=${look} flush=${flush} ideas=${ideas} ed=${ed} say=${draft} setSay=${setDraft} docked=${wide && talk} publish=${() => setTab('publish')} toFind=${toFind} sounds=${() => setTab('sounds')} />`
       : tab === 'sounds' ? html`<${Sounds} ed=${ed} found=${found} look=${lookSounds} select=${select} ask=${ask} busy=${busy || !!work?.elsewhere} />`
       : tab === 'publish' ? html`<${Publish} run=${run} when=${`${work?.turns.length}:${busy}`} ask=${ask} busy=${busy || !!work?.elsewhere} left=${setPost} />`
       : tab === 'files' ? html`<${Files} run=${run} work=${work} space=${() => setTab('space')} publish=${() => setTab('publish')} />`
-      : tab === 'space' ? html`<${Cleanup} run=${run} look=${look} when=${`${work?.turns.length}:${work?.files.length}:${work?.files[0]?.at ?? ''}`} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} />`}</main></div>
+      : tab === 'space' ? html`<${Cleanup} run=${run} look=${look} when=${`${work?.turns.length}:${work?.files.length}:${work?.files[0]?.at ?? ''}`} />` : html`<${Section} ed=${ed} sel=${sel} select=${select} ideas=${ideas} large=${large} />`}</main></div>
     ${talk && html`<div id="talk" class="talkcol"><${Talk} run=${run} work=${work} look=${look} flush=${flush} close=${toggle} say=${draft} setSay=${setDraft} /></div>`}
     ${talk && !wide && html`<button type="button" class="talkscrim" tabindex="-1" aria-hidden="true" onClick=${toggle}></button>`}</div><//>`;
 }

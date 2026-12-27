@@ -126,7 +126,29 @@ function Picked({ ed, sel, toList }) {
       <${Num} key=${`k${at}`} label="Speed, kt" value=${p.kt} min=${30} max=${400} empty placeholder="profile" set=${(v) => ed.edit((s) => put(s.legs[sel.i].points[sel.p], 'kt', v), `wk${at}`)} /></div>`}</div>`;
 }
 
-export function Flight({ ed, sel, select, ideas }) {
+/** Beside the large view: what is selected, or else what is left to fix. */
+function Beside({ ed, real, sel, select, ideas, toList, toShots, preview, near }) {
+  const r = ed.result, l = sel?.kind === 'leg' && ed.scenario.legs[sel.i], s = sel?.kind === 'shot' && ed.scenario.shots[sel.i];
+  const at = s ? `shots[${sel.i}]` : l ? `legs[${sel.i}]${sel.p === undefined ? '' : `.points[${sel.p}]`}` : null;
+  const all = (r?.problems ?? []).filter((p) => /^(legs|shots)\[/.test(p.at)), here = at ? all.filter((p) => p.at === at) : all, others = (r?.problems.length ?? 0) - all.length;
+  const p = l && sel.p !== undefined && l.points?.[sel.p], key = `${sel?.i}.${sel?.p}`, t = s && r?.shots?.[sel.i];
+  const pick = (q) => { const m = /^(legs|shots)\[(\d+)\](?:\.points\[(\d+)\])?/.exec(q.at); select(m[1] === 'shots' ? { kind: 'shot', i: +m[2] } : { kind: 'leg', i: +m[2], ...(m[3] && { p: +m[3] }) }); };
+  const set = (k) => (v) => real.edit((x) => put(x.legs[sel.i].points[sel.p], k, v), `b${k}${key}`);
+  const fix = !preview && here.length > 0 && html`<div><${Ask} ideas=${ideas} kind="fix">${r.problems.length > 1 ? `Fix all ${r.problems.length} problems` : 'Fix it'} with Claude<//></div>`;
+  if (!l && !s) return html`<${Head} icon=${all.length ? 'alert' : 'done'}>${!r ? 'Working out the flight' : all.length ? `${all.length} to fix on the route` : 'Nothing left to fix on the route'}<//>
+    ${all.length > 0 && html`<ul class="tofix">${all.map((q) => html`<li><button onClick=${() => pick(q)}><${Icon} name="alert" /><span>${q.message}</span></button></li>`)}</ul>`}${fix}
+    <p class="small soft">Choose a waypoint in the picture, or a shot on the timeline, to see it here.</p>
+    ${others > 0 && html`<p class="small soft">${others} more to fix in other parts of the plan.</p>`}
+    ${r?.notes.length > 0 && html`<details><summary class="withicon"><${Icon} name="info" />${r.notes.length} thing${r.notes.length === 1 ? '' : 's'} to know</summary><ul class="know small">${r.notes.map((n) => html`<li>${n.message}</li>`)}</ul></details>`}`;
+  return html`<div class="row"><${Head} icon=${s ? (s.head ? 'seat' : 'camera') : p ? 'pin' : 'route'}>${s ? s.name : p ? p.name ?? `Waypoint ${sel.p + 1}` : legName(l)}<//><button class="iconbtn push" aria-label="Back to what is left to fix" title="Back to what is left to fix" onClick=${() => select(null)}><${Icon} name="close" /></button></div>
+    ${here.map((q) => html`<p class="bad withicon"><${Icon} name="alert" /><span>${q.message}</span></p>`)}
+    ${p && !preview && html`<div class="grid2"><${Num} key=${`h${key}`} label="Height, ft" value=${p.alt_ft} min=${0} max=${40000} step="50" empty set=${set('alt_ft')} /><${Num} key=${`k${key}`} label="Speed, kt" value=${p.kt} min=${30} max=${400} empty placeholder="profile" set=${set('kt')} /></div>`}
+    ${s && html`<p>${s.head ? 'From the pilot\'s seat' : real.library.takes[s.take]?.title ?? s.take ?? 'No camera move yet'}</p>${t?.t0 != null && html`<p class="small soft">About ${clock(t.t0)} to ${clock(t.t1)} into the flight.</p>`}
+      ${near && html`<div><button onClick=${near}><${Icon} name="fit" />Go close to it</button></div>`}<p class="small soft">The small picture is an estimate, with a small aircraft and an ordinary lens.</p>`}
+    ${fix}${!preview && html`<div><button onClick=${s ? toShots : toList}><${Icon} name=${s ? 'camera' : 'list'} />${s ? 'Open in Shots' : 'Edit in the list'}</button></div>`}`;
+}
+
+export function Flight({ ed, sel, select, ideas, large }) {
   const [view, setView, narrow] = useFlightView(), prefs = usePrefs();
   const sc = ed.scenario, on = sel?.kind === 'leg' ? sel.i : -1, here = { airport: sc.start?.airport ?? '', runway: sc.start?.runway ?? '' };
   const cruise = ed.library.profiles.find((p) => p.id === sc.aircraft)?.cruise ?? 100;
@@ -168,8 +190,15 @@ export function Flight({ ed, sel, select, ideas }) {
         <details><summary class="withicon"><${Icon} name="pin" />Position</summary><div class="grid2"><${Num} label="Latitude" value=${p.lat} min=${-85} max=${85} set=${(v) => ed.edit((s) => { s.legs[i].points[n].lat = v; }, `wl${i}.${n}`)} /><${Num} label="Longitude" value=${p.lon} min=${-180} max=${180} set=${(v) => ed.edit((s) => { s.legs[i].points[n].lon = v; }, `wo${i}.${n}`)} /></div></details></li>`)}</ol>
       <div class="row"><button disabled=${!Number.isFinite(near.lat)} onClick=${() => { const p = l.points?.at(-1) ?? near; addPoint(+(p.lat + 0.03).toFixed(5), p.lon); }}><${Icon} name="plus" />Add a waypoint</button><span class="small soft">Or click it on the map.</span></div>`,
   })[l.do]?.();
-  const deep = prefs.pane === '3d', lead = html`<${Segments} label="Map or 3D" value=${deep ? '3d' : 'map'} options=${[['map', 'Map'], ['3d', '3D']]} set=${(v) => setPref('pane', v)} />`;
-  const map = view !== 'list' && html`<div class="mapcol side">${deep ? html`<${View3D} ed=${ed} sel=${sel} select=${select} lead=${lead} />` : html`<${MapView} ed=${ed} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} lead=${lead} />`}
+  const deep = large?.deep || prefs.pane === '3d', lead = html`<${Segments} label="Map or 3D" value=${deep ? '3d' : 'map'} options=${[['map', 'Map'], ['3d', '3D']]} set=${(v) => { large?.flat(); setPref('pane', v); }} />`;
+  // The large view takes the place of the list, the plan's problems and the conversation until it is closed.
+  const corner = html`<button class="sizebtn" title=${large?.on ? 'Close the large view (Esc)' : 'Enlarge'} onClick=${() => large.toggle()}><${Icon} name=${large?.on ? 'windowed' : 'fullscreen'} /><span class=${large?.on ? '' : 'more'}>${large?.on ? 'Close' : 'Enlarge'}</span></button>`;
+  if (large?.on) {
+    const seen = large.shown;
+    return html`<div class="large"><div class="largeview">${deep ? html`<${View3D} ed=${seen} sel=${sel} select=${select} lead=${lead} corner=${corner} big close=${large.close} setClose=${large.setClose} />` : html`<${MapView} ed=${seen} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} lead=${lead} corner=${corner} />`}</div>
+      ${large.strip}<aside class="largeside" aria-label="What is selected">${large.ideas}<${Beside} ed=${seen} real=${ed} sel=${sel} select=${select} ideas=${ideas} toList=${() => { setView(narrow ? 'list' : 'both'); large.toggle(true); }} toShots=${large.toShots} preview=${large.preview} near=${deep && !large.close && (() => large.setClose(true))} /></aside></div>`;
+  }
+  const map = view !== 'list' && html`<div class="mapcol side">${deep ? html`<${View3D} ed=${ed} sel=${sel} select=${select} lead=${lead} corner=${corner} />` : html`<${MapView} ed=${ed} sel=${sel} select=${select} addPoint=${addPoint} legIndex=${route < 0 ? null : route} lead=${lead} corner=${corner} />`}
     ${view === 'map' && html`<${Picked} ed=${ed} sel=${sel} toList=${() => setView(narrow ? 'list' : 'both')} />`}</div>`;
   return html`<div class="body split flight" data-view=${view}><div class="viewbar"><${Segments} label="Show" value=${view} options=${VIEWS} set=${setView} /></div>
     ${view !== 'map' && html`<div class="stack"><${Head} icon="route">Legs, in the order they are flown<//>
@@ -199,7 +228,7 @@ function shotStatus(r, n) {
   return k === 'ok' && r.pending ? null : { k, bad, label: LABEL[k] };
 }
 
-export function Shots({ ed, sel, select, ideas }) {
+export function Shots({ ed, sel, select, ideas, large }) {
   const sc = ed.scenario, r = ed.result, lib = ed.library, i = sel?.kind === 'shot' ? sel.i : -1, s = sc.shots[i];
   // With the details hidden, a chosen shot still shows them; going back to the list lets go of it.
   const kept = usePrefs().shots ?? 'both', view = kept === 'list' && s ? 'both' : kept;
@@ -218,6 +247,7 @@ export function Shots({ ed, sel, select, ideas }) {
   const kinds = new Set(sc.shots.map((x) => x.take).filter(Boolean));
   const status = (n) => shotStatus(r, n), counts = {};
   for (let n = 0; n < sc.shots.length; n++) { const k = status(n)?.k; if (k) counts[k] = (counts[k] ?? 0) + 1; }
+  const in3d = (t?.t0 ?? t?.want) == null ? html`<p class="small soft">3D can show it once it has its moment in the flight.</p>` : html`<div><button class="see3d" onClick=${large.see}><${Icon} name="eye" />See it in 3D</button></div>`;
   const here = s && status(i), film = ed.film, taken = filmStatus(film, sc.shots), tally = {};
   for (const x of taken ?? []) tally[x.k] = (tally[x.k] ?? 0) + 1;
   return html`<div class="body split shots" data-view=${view}><div class="viewbar"><${Segments} label="Show" value=${view} options=${SHOT_VIEWS} set=${setView} /></div>
@@ -243,10 +273,10 @@ export function Shots({ ed, sel, select, ideas }) {
         <div class="stack"><${Head} as="h3" icon="eye">Glances<//>${(s.head.looks ?? []).map((l, n) => html`<div class="row" key=${n} style=${{ alignItems: 'end' }}><div style=${{ flex: '1 1 90px' }}><${Num} label="At, s" value=${l.at} min=${0} max=${120} step="0.5" set=${(v) => edit((x) => { x.head.looks[n].at = v; }, `la${n}`)} /></div>
           <div style=${{ flex: '1 1 110px' }}>${typeof l.look === 'string' ? html`<${Pick} label="Look at" value=${l.look} options=${Object.entries(LOOKS)} set=${(v) => edit((x) => { x.head.looks[n].look = v; })} />` : html`<span class="small soft">Own angle</span>`}</div>
           <button class="iconbtn" aria-label="Remove glance" title="Remove" onClick=${() => edit((x) => x.head.looks.splice(n, 1))}><${Icon} name="trash" /></button></div>`)}
-          ${(s.head.looks ?? []).length < 2 ? html`<div><button onClick=${() => edit((x) => { (x.head.looks ??= []).push({ at: 3, look: 'panel', sec: 1.2 }); })}><${Icon} name="plus" />Add a glance</button></div>` : html`<p class="small soft">More than two glances looks nervous.</p>`}</div>`
+          ${(s.head.looks ?? []).length < 2 ? html`<div><button onClick=${() => edit((x) => { (x.head.looks ??= []).push({ at: 3, look: 'panel', sec: 1.2 }); })}><${Icon} name="plus" />Add a glance</button></div>` : html`<p class="small soft">More than two glances looks nervous.</p>`}</div>${in3d}`
         : html`<${Pick} label="Camera move" value=${s.take} options=${groups} set=${(v) => edit((x) => { x.take = v; })} />
           ${take && html`<p class="small soft">${take.description} ${needs(take.when)}</p>`}
-          ${take && html`<${Drawing} take=${take.take} />`}
+          ${take && html`<${Drawing} take=${take.take} />`}${take && in3d}
           ${lib.movesError && html`<p class="small bad withicon"><${Icon} name="alert" /><span>${lib.movesError}</span></p>`}
           <details><summary class="withicon"><${Icon} name="info" />A camera move of yours is missing?</summary><p class="small soft">New camera moves of Shot Director appear here by themselves. For a take or a sequence you made in its panel in the simulator, press Save file there once.</p></details>
           <${NewMove} key=${`m${i}`} ed=${ed} ideas=${ideas} i=${i} />

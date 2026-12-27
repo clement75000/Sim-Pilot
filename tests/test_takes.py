@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -339,6 +340,34 @@ class Making(unittest.TestCase):
             self.assertIn(words, got["error"])
         self.assertEqual(self.git("branch", cwd=self.at("hub")).split(), ["*", "dev"])
         self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
+
+
+class Camera(unittest.TestCase):
+    """web/camera.mjs: where the 3D view puts a shot's camera."""
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_camera_is_placed_around_the_aircraft(self):
+        # Eastwards at 50 m/s and 1000 m, over flat ground at 0 m; x is east, y up, z south.
+        module = Path(__file__).resolve().parent.parent.joinpath("web", "camera.mjs").as_uri()
+        script = """
+          const { cameraAt } = await import(%s);
+          const path = [{ t: 0, x: 0, y: 1000, z: 0 }, { t: 100, x: 5000, y: 1000, z: 0 }], ground = () => 0, film = { t0: 50, t1: 60, path, ground };
+          const take = (...shots) => ({ fit: { wingspanM: 22, lengthM: 20, noseM: 5, scaleBy: 'wingspan' }, shots });
+          const at = (shot, u) => { const v = cameraAt({ ...film, shot: {}, take: take(shot) }, u); return v && [...v.eye, ...v.to].map((n) => Math.round(n) + 0); };
+          const still = { kind: 'fixed', durationSec: 10, anchor: { aheadSec: 6, side: 20, up: 4, aboveGround: false } };
+          console.log(JSON.stringify([
+            at({ kind: 'path', durationSec: 10, keys: [[20, 10, -40], [20, 10, -40]] }, 0),
+            at({ kind: 'orbit', durationSec: 10, radius: 40, height: 0, fromDeg: 0, toDeg: 90 }, 1),
+            at({ kind: 'path', durationSec: 10, keys: [[0, -4000, 0], [0, -4000, 0]] }, 0)[1],
+            at(still, 0), at(still, 1),
+            at({ kind: 'view', durationSec: 10, view: { type: 'fixed', index: 0, role: 'tail' } }, 0),
+            cameraAt({ ...film, shot: { head: { looks: [{ at: 0, look: 'right', sec: 1 }] } } }, 0).to[2] > 80]));
+        """ % json.dumps(module)
+        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        # Drawn on an aircraft twice as wide, so at half the distance: right of an aircraft going east is south.
+        self.assertEqual(json.loads(done.stdout), [[2480, 1005, 10, 2500, 1000, 0], [3000, 1000, 20, 3000, 1000, 0], 1,
+                                                   [2800, 1002, 10, 2500, 1000, 0], [2800, 1002, 10, 3000, 1000, 0], None, True])
 
 
 if __name__ == "__main__":

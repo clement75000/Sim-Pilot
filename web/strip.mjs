@@ -19,17 +19,17 @@ function useMode() {
 }
 
 export function Strip(props) {
-  const [mode, setMode] = useMode();
+  const [chosen, setMode] = useMode(), mode = props.docked ? 'compact' : chosen; // under the large view, without its bar
   const [zoom, setZoom] = useState(1);
   const ready = mode !== 'hidden' && props.ed.result?.samples?.length > 0;
   const film = props.ed.film, taken = filmStatus(film, props.ed.scenario.shots) ?? [], tally = {};
   for (const x of taken) tally[x.k] = (tally[x.k] ?? 0) + 1;
   return html`<section class="stripbox" aria-label="Timeline" data-mode=${mode}>
-    <div class="stripbar"><b class="small soft">Timeline</b>
+    ${!props.docked && html`<div class="stripbar"><b class="small soft">Timeline</b>
       <${Segments} label="Timeline size" value=${mode} options=${MODES} set=${setMode} />
       ${ready && html`<span class="zoom"><button class="iconbtn" aria-label="Zoom out" title="Zoom out" disabled=${zoom <= 1} onClick=${() => setZoom(Math.max(1, zoom / 1.6))}><${Icon} name="minus" /></button>
         <button class="iconbtn" aria-label="Zoom in" title="Zoom in" disabled=${zoom > 9} onClick=${() => setZoom(zoom * 1.6)}><${Icon} name="plus" /></button></span>`}
-      ${ready && taken.length > 0 && html`<span class="tally small" role="status"><b>${film.now ? 'Recording now:' : 'So far:'}</b>${Object.keys(TAKEN).filter((k) => tally[k]).map((k) => html`<span><span class=${`st ${TAKEN[k][0]}`} aria-hidden="true">${TAKEN[k][1]}</span>${tally[k]} ${TAKEN[k][3]}</span>`)}</span>`}</div>
+      ${ready && taken.length > 0 && html`<span class="tally small" role="status"><b>${film.now ? 'Recording now:' : 'So far:'}</b>${Object.keys(TAKEN).filter((k) => tally[k]).map((k) => html`<span><span class=${`st ${TAKEN[k][0]}`} aria-hidden="true">${TAKEN[k][1]}</span>${tally[k]} ${TAKEN[k][3]}</span>`)}</span>`}</div>`}
     ${mode !== 'hidden' && html`<${Lanes} ...${props} L=${LAYOUT[mode]} zoom=${zoom} />`}</section>`;
 }
 
