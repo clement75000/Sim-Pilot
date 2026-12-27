@@ -172,13 +172,12 @@ export class Scene3D {
   }
 
   // The ground --------------------------------------------------------------------------------------
-  /** `ground` as the server sends it, drawn with every `skip`-th row and column. */
-  setGround(ground, skip, colors) {
+  /** `ground` as the server sends it; nothing is drawn below `floor`, in metres. */
+  setGround(ground, floor, colors) {
     this.empty(this.land);
-    const rows = Math.floor((ground.rows - 1) / skip) + 1, cols = Math.floor((ground.cols - 1) / skip) + 1, f = frame(ground);
-    const xs = Array.from({ length: cols }, (_, c) => f.x(ground.lon + c * skip * ground.lon_step)), zs = Array.from({ length: rows }, (_, r) => f.z(ground.lat + r * skip * ground.lat_step));
-    const ys = new Float32Array(rows * cols);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) ys[r * cols + c] = ground.heights[r * skip * ground.cols + c * skip];
+    const { rows, cols } = ground, f = frame(ground);
+    const xs = Array.from({ length: cols }, (_, c) => f.x(ground.lon + c * ground.lon_step)), zs = Array.from({ length: rows }, (_, r) => f.z(ground.lat + r * ground.lat_step));
+    const ys = Float32Array.from(ground.heights, (y) => Math.max(y, floor));
     let lo = Infinity, hi = -Infinity;
     for (const y of ys) { lo = Math.min(lo, y); hi = Math.max(hi, y); }
     this.ground = { rows, cols, xs, zs, ys, lo, hi };

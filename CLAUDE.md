@@ -8,8 +8,8 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   `simpilot/`: the server, standard library only.
   - `plan.py` works out the timeline and every problem; the page only draws it.
   - `claude.py` runs the skill's steps through Claude Code; `ideas.py` asks for proposals as data and tries them.
-  - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill. `Relief` is the ground as a picture: it never
-    delays `Heights`, which the safety check uses, and no warning is ever worked out from it.
+  - `store.py` holds run files, ground heights and airports; `skill.py` finds the skill. `Relief` is the ground as a picture, from
+    terrain tiles: it never uses `Heights`, whose service allows few points an hour and which the safety check needs, and no warning is ever worked out from it.
   - `takes.py` lists every camera move (Shot Director's, packs, the player's files, the skill's) and checks takes. Never
     list one by hand; `python -m simpilot.takes` renews `built-in.sdpack`, the copy used when nothing newer is found.
     `takes_job.mjs` asks a Shot Director checkout through its own code.

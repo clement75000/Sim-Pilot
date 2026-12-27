@@ -1,16 +1,19 @@
 """The run files (<repo>/out/media/<run>/scenario.json) and what the app remembers about the world:
 ground heights and airports, in the user's local data folder, never in the repository."""
+import array
 import datetime
 import hashlib
 import json
 import math
 import os
 import re
+import struct
 import tempfile
 import threading
 import time
 import urllib.parse
 import urllib.request
+import zlib
 
 from . import plan
 
@@ -440,19 +443,61 @@ class Heights:
             return {"fetching": self.busy, "error": self.error}
 
 
+def terrain_tile(z, x, y):
+    """A square of the public terrain tiles, as the PNG it is kept in. It gets the number of the square only."""
+    with urllib.request.urlopen(f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", timeout=15) as r:
+        return r.read()
+
+
+def tile_heights(png):
+    """The heights in such a square, in metres, row by row from its north-west corner: each pixel's colour is a height."""
+    head, size, at, packed = png[:8], Relief.TILE, 8, b""
+    if head != b"\x89PNG\r\n\x1a\n" or struct.unpack(">IIBBBBB", png[16:29]) != (size, size, 8, 2, 0, 0, 0):
+        raise ValueError("not a terrain tile")
+    while at < len(png):
+        n, kind = struct.unpack(">I4s", png[at:at + 8])
+        if kind == b"IDAT":
+            packed += png[at + 8:at + 8 + n]
+        at += 12 + n
+    raw, wide, out = zlib.decompress(packed), size * 3, array.array("f")
+    if len(raw) != size * (wide + 1):
+        raise ValueError("not a whole terrain tile")
+    above = bytes(wide)
+    for r in range(size):
+        how, line = raw[r * (wide + 1)], bytearray(raw[r * (wide + 1) + 1:(r + 1) * (wide + 1)])
+        if how == 1:
+            for i in range(3, wide):
+                line[i] = (line[i] + line[i - 3]) & 255
+        elif how == 2:
+            line = bytearray((a + b) & 255 for a, b in zip(line, above))
+        elif how == 3:
+            for i in range(wide):
+                line[i] = (line[i] + ((line[i - 3] if i > 2 else 0) + above[i] >> 1)) & 255
+        elif how == 4:
+            for i in range(wide):
+                a, b, c = (line[i - 3], above[i], above[i - 3]) if i > 2 else (0, above[i], 0)
+                p, q, o = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if p <= q and p <= o else b if q <= o else c)) & 255
+        out.extend(line[i] * 256 + line[i + 1] + line[i + 2] / 256 - 32768 for i in range(0, wide, 3))
+        above = line
+    return out
+
+
 class Relief:
-    """The ground around a route, as a grid of heights to draw. It is only a picture: the safety check
-    asks `Heights` for its own points, and this never makes them wait. It has a thread of its own, stands
-    aside while the check is fetching or the service is failing it, and a failure here is not one there.
-    What it fetches goes into the same memory."""
+    """The ground around a route, as a grid of heights to draw. It is only a picture: the safety check asks `Heights`
+    for its own points. The two share nothing, since a picture needs thousands of points and the service `Heights` asks
+    allows only a few thousand an hour. This one comes from map squares of 256 by 256 heights, kept on disk."""
 
-    MOST = 4000  # points in a grid
+    GRID = 1000  # lines per degree
+    MOST = 40000  # points in a grid
     STEPS = (*range(1, 16), *(k * 2 ** n for n in range(1, 10) for k in range(8, 16)), 8192)  # in 0.001°
-    COARSE = 4  # every 4th row and column comes first, then every 2nd, then the rest
+    ROOM = 4  # the edge moves by this many steps, so a small change of the route keeps the grid
+    TILE, TILES, KEPT = 256, 32, 300  # heights along a square, squares in a picture, squares on disk
 
-    def __init__(self, heights, pace=1.0):
-        self.heights, self.pace = heights, pace  # seconds between two questions to the service
-        self.queue, self.error, self.retry = [], None, 0.0
+    def __init__(self, folder, fetch=terrain_tile):
+        self.folder, self.fetch = os.path.join(folder, "relief"), fetch
+        self.known, self.queue, self.error, self.retry = {}, [], None, 0.0
+        self.last = (None, None)  # the last whole picture: it is asked for again and again
         self.lock, self.busy = threading.Lock(), False
 
     def grid(self, south, west, north, east):
@@ -466,68 +511,104 @@ class Relief:
         west, east = west - side / shrink, east + side / shrink
         if east - west > 360:
             west, east = -180, 180
-        unit = self.heights.GRID
+        unit = self.GRID
         for step in self.STEPS:
             across = min(self.STEPS, key=lambda s: abs(s - step / shrink))
-            down, over = step * self.COARSE, across * self.COARSE
+            down, over = step * self.ROOM, across * self.ROOM
             row, col = max(math.floor(south * unit / down) * down, -90 * unit), math.floor(west * unit / over) * over
-            rows = math.ceil((north * unit - row) / down) * self.COARSE + 1
-            cols = math.ceil((east * unit - col) / over) * self.COARSE + 1
+            rows = math.ceil((north * unit - row) / down) * self.ROOM + 1
+            cols = math.ceil((east * unit - col) / over) * self.ROOM + 1
             while row + (rows - 1) * step > 90 * unit:  # not past the pole
                 rows -= 1
             if rows * cols <= self.MOST:
                 break
         return row, col, step, across, rows, cols
 
+    def squares(self, row, col, down, over, rows, cols):
+        """Which squares cover the grid: (zoom, the grid's columns and rows as pixels counted from the map's north-west corner)."""
+        def pixel(lat):
+            lat = math.radians(max(-85.05, min(85.05, lat)))  # the map ends there
+            return (1 - math.asinh(math.tan(lat)) / math.pi) / 2
+
+        xs = [((col + c * over) / self.GRID + 180) / 360 for c in range(cols)]
+        ys = [pixel((row + r * down) / self.GRID) for r in range(rows)]
+        for z in range(13, -1, -1):  # as fine as the grid, and no finer
+            n = self.TILE * 2 ** z
+            wide = (math.floor(xs[-1] * n) // self.TILE - math.floor(xs[0] * n) // self.TILE + 2) * (math.floor(ys[0] * n) // self.TILE - math.floor(ys[-1] * n) // self.TILE + 2)
+            if z == 0 or (wide <= self.TILES and 360 / n >= over / self.GRID / 2):
+                return z, [x * n - 0.5 for x in xs], [max(0, min(y * n - 0.5, n - 1.001)) for y in ys]  # a height is at the middle of its pixel
+
     def __call__(self, south, west, north, east):
-        """Never waits. `heights` are in metres, row by row from the south-west corner, None where not known yet.
+        """Never waits. `heights` are in metres, row by row from the south-west corner, and None until all are there.
         `lon` may pass 180 for a route across that line."""
-        row, col, down, over, rows, cols = self.grid(south, west, north, east)
-        unit = self.heights.GRID
-        turn = 360 * unit
-        spots = [(r, c, f"{row + r * down},{(col + c * over + turn // 2) % turn - turn // 2}") for r in range(rows) for c in range(cols)]
-        with self.heights.lock:
-            known = [self.heights.known.get(k) for _, _, k in spots]
-            failing = self.heights.error
-        def when(spot):
-            r, c, _ = spot
-            return 0 if not (r % 4 or c % 4) else 1 if not (r % 2 or c % 2) else 2
-        missing = sorted((s for s, z in zip(spots, known) if z is None), key=when)
+        shape = self.grid(south, west, north, east)
+        row, col, down, over, rows, cols = shape
+        out = {"lat": row / self.GRID, "lon": col / self.GRID, "lat_step": down / self.GRID, "lon_step": over / self.GRID, "rows": rows, "cols": cols}
         with self.lock:
-            self.queue = list(dict.fromkeys(k for _, _, k in missing))  # only the newest question is worth fetching
-            if self.queue and not self.busy and time.time() >= self.retry:
-                self.busy = True
-                threading.Thread(target=self.work, daemon=True).start()
-            state = {"fetching": self.busy, "error": self.error or (failing if missing else None)}
-        return {"lat": row / unit, "lon": col / unit, "lat_step": down / unit, "lon_step": over / unit, "rows": rows, "cols": cols,
-                "heights": known, "missing": len(missing), **state}
+            if self.last[0] == shape:
+                return {**out, "heights": self.last[1], "error": None}
+        z, xs, ys = self.squares(*shape)
+        size, around = self.TILE, self.TILE * 2 ** z
+        across = [(math.floor(x) % around, (math.floor(x) + 1) % around, x % 1) for x in xs]
+        along = [(int(y), min(int(y) + 1, around - 1), y - int(y)) for y in ys]
+        need = list(dict.fromkeys((z, x // size, y // size) for y0, y1, _ in along for y in (y0, y1) for x0, x1, _ in across for x in (x0, x1)))
+        with self.lock:
+            self.queue = [k for k in need if k not in self.known]  # only the newest question is worth fetching
+            if self.queue:
+                if not self.busy and time.time() >= self.retry:
+                    self.busy, self.error = True, None
+                    threading.Thread(target=self.work, daemon=True).start()
+                return {**out, "heights": None, "error": self.error}
+            tiles = {k: self.known.pop(k) for k in need}
+            self.known.update(tiles)  # the latest last
+            for k in list(self.known)[:-2 * self.TILES]:
+                del self.known[k]
+        heights = []
+        for y0, y1, v in along:
+            up, low = [{x: tiles[z, x, y // size] for x in {x // size for a, b, _ in across for x in (a, b)}} for y in (y0, y1)]
+            a, b = y0 % size * size, y1 % size * size
+            for x0, x1, u in across:
+                p, q, i, j = x0 // size, x1 // size, x0 % size, x1 % size
+                heights.append(round((up[p][a + i] * (1 - u) + up[q][a + j] * u) * (1 - v) + (low[p][b + i] * (1 - u) + low[q][b + j] * u) * v, 1))
+        with self.lock:
+            self.last = (shape, heights)
+        return {**out, "heights": heights, "error": None}
 
     def work(self):
-        learned = False
         while True:
-            while self.heights.busy or time.time() < self.heights.retry:  # the safety check goes first
-                time.sleep(0.05)
             with self.lock:
-                part = self.queue[:100]
-                if not part:
+                if not self.queue:
                     self.busy = False
-                    break
+                    return
+                key = self.queue[0]
             try:
-                got = self.heights.get(part)
-            except Exception as e:  # the network, or too many questions: the picture can wait
+                got = self.square(key)
+            except Exception as e:  # the network, or a strange answer: the picture can wait
                 with self.lock:
-                    self.error, self.retry, self.busy = str(e), time.time() + 60, False
-                break
-            learned = True
-            with self.heights.lock:
-                self.heights.known.update(zip(part, got))
+                    self.error, self.retry, self.busy = str(e), time.time() + 30, False
+                return
             with self.lock:
-                self.error = None
-                gone = set(part)
-                self.queue = [k for k in self.queue if k not in gone]
-            time.sleep(self.pace)
-        if learned:
-            self.heights.save()
+                self.known[key] = got
+                self.queue = [k for k in self.queue if k != key]
+
+    def square(self, key):
+        path = os.path.join(self.folder, "-".join(map(str, key)) + ".png")
+        try:
+            with open(path, "rb") as f:
+                return tile_heights(f.read())
+        except (OSError, ValueError, zlib.error, struct.error):
+            pass
+        png = self.fetch(*key)
+        got = tile_heights(png)
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            write_file(path, png)
+            old = sorted((e.stat().st_mtime, e.path) for e in os.scandir(self.folder) if e.name.endswith(".png"))
+            for _, p in old[:-self.KEPT]:
+                os.remove(p)
+        except OSError:
+            pass  # only a cache
+        return got
 
 
 class Airports:
