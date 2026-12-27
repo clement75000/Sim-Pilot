@@ -611,6 +611,42 @@ class Relief:
         return got
 
 
+def open_meteo_zone(lat, lon):
+    return fetch_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({"latitude": lat, "longitude": lon, "timezone": "auto"}))["timezone"]
+
+
+class Zones:
+    """The time zone of a place, to know where the sun is at a local time. Asked once for each place, to about 10 km."""
+
+    def __init__(self, folder, fetch=open_meteo_zone):
+        self.path, self.fetch, self.lock = os.path.join(folder, "zones.json"), fetch, threading.Lock()
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.known = {k: v for k, v in json.load(f).items() if isinstance(v, str)}
+        except (OSError, ValueError, AttributeError):
+            self.known = {}
+
+    def __call__(self, lat, lon):
+        """Its name, such as Europe/Vienna, or None when it can't be asked now."""
+        lat, lon = round(lat, 1), round(lon, 1)
+        key = f"{lat},{lon}"
+        with self.lock:
+            if key not in self.known:
+                try:
+                    zone = self.fetch(lat, lon)
+                except (OSError, ValueError, KeyError):
+                    return None
+                if not isinstance(zone, str):
+                    return None
+                self.known[key] = zone
+                try:
+                    os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                    write_file(self.path, json.dumps(self.known).encode())
+                except OSError:
+                    pass  # only a cache
+            return self.known[key]
+
+
 class Airports:
     """Airports the simulator has described once, so planning works later without it."""
 

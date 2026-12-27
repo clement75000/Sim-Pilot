@@ -370,5 +370,31 @@ class Camera(unittest.TestCase):
                                                    [2800, 1002, 10, 2500, 1000, 0], [2800, 1002, 10, 3000, 1000, 0], None, True])
 
 
+class Sky(unittest.TestCase):
+    """web/sky.mjs: where the sun is."""
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_sun_is_where_almanacs_say(self):
+        module = Path(__file__).resolve().parent.parent.joinpath("web", "sky.mjs").as_uri()
+        script = """
+          const { moment, sunAt, sunWords, light } = await import(%s);
+          const at = (date, time, zone, lat, lon) => { const m = moment(date, time, zone, lon), s = sunAt(m.ms, lat, lon); return [m.add / 3600000, m.sure, Math.round(s.el), Math.round(s.az)]; };
+          console.log(JSON.stringify([
+            at('2026-06-21', '13:16', 'Europe/Vienna', 47.26, 11.34), // 90 - 47.3 + 23.4, due south
+            at('2026-12-21', '12:27', 'America/Phoenix', 36.92, -111.45),
+            at('2026-12-21', '13:00', 'Australia/Sydney', -33.87, 151.21).slice(0, 3),
+            at('2026-06-21', '13:16', null, 47.26, 11.34).slice(0, 2), at('2026-06-21', '13:16', 'Not/AZone', 47.26, 11.34)[1],
+            moment('', '13:16', null, 0),
+            [sunWords({ el: 20, az: 270 }), sunWords({ el: 20, az: 350 }, 10), sunWords({ el: 20, az: 270 }, 0), sunWords({ el: -3, az: 0 }), sunWords({ el: -30, az: 0 })],
+            light({ el: -30, az: 0 }).sun, light({ el: 30, az: 90 }).up.map((v) => Math.round(v * 10) / 10 + 0)]));
+        """ % json.dumps(module)
+        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [
+            [2, True, 66, 180], [-7, True, 30, 181], [11, True, 79], [1, False], False, None,
+            ["Sun 20° high, in the west", "Sun 20° high, in front of the camera", "Sun 20° high, to the left of the camera", "The sun is below the horizon", "Night"],
+            [0, 0, 0], [0.9, 0.5, 0]])
+
+
 if __name__ == "__main__":
     unittest.main()

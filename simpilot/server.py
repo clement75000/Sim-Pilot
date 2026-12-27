@@ -7,6 +7,7 @@ When the user turns it on (Settings, Other devices), a second listener serves th
 gets the pairing page until it gives the code the computer shows; then it holds its own key (see lan.py). The same
 Host and Origin checks apply, and turning it on or off, showing codes and removing devices work on the computer only.
 """
+import glob
 import hmac
 import http.server
 import json
@@ -82,7 +83,7 @@ class App:
         folder = data or store.data_folder()
         self.lan, self.lan_http, self.lan_port, self.lan_error = lan.Lan(folder, find), None, None, None
         self.runs, self.heights, self.airports = store.Runs(repo), store.Heights(folder, fetch), store.Airports(folder)
-        self.relief = store.Relief(folder)
+        self.relief, self.zones = store.Relief(folder), store.Zones(folder)
         self.moves = library or takes.Library(folder)
         self.claude = claude.Claude(self.runs, folder, command, self.moves.checkout)
         self.publishing = publish.Publishing(folder)
@@ -461,6 +462,45 @@ class App:
         self._cues = (path, done + end, cues)
         return cues
 
+    def flown(self, run):
+        """The path of this run's latest flight, a rehearsal too, as [lat, lon, height in feet] every 2 s or more."""
+        root, logs = self.runs.folder(run), []
+        for deep in ("*", os.path.join("*", "*")):
+            logs += glob.glob(os.path.join(glob.escape(root), deep, "pilot.jsonl"))
+        path, last, over = [], None, False
+        try:
+            with open(max(logs, key=os.path.getmtime), "rb") as f:
+                f.seek(max(0, f.seek(0, os.SEEK_END) - 8_000_000))  # the latest flights are at the end
+                lines = f.read().splitlines()
+        except (OSError, ValueError):
+            return {"path": []}
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or not plan.number(r.get("t")):
+                continue
+            if "cue" in r:
+                over = over or str(r["cue"]) == "plan-end" or str(r["cue"]).startswith("abort-")
+            elif all(plan.number(r.get(k)) for k in ("lat", "lon", "alt_ft")):
+                if last is not None and (over or not 0 <= r["t"] - last < 120):  # the log goes on with another flight
+                    path, last = [], None
+                over = False
+                if last is None or r["t"] - last >= 2:
+                    path.append([round(r["lat"], 5), round(r["lon"], 5), round(r["alt_ft"])])
+                    last = r["t"]
+        return {"path": path[::len(path) // 2000 + 1]}
+
+    def zone(self, at):
+        try:
+            lat, lon = float(at.get("lat", "")), float(at.get("lon", ""))
+        except ValueError:
+            raise Refused(422, "A time zone needs a latitude and a longitude.") from None
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise Refused(422, "That place is not on the map.")
+        return {"zone": self.zones(lat, lon)}
+
     def places(self, words):
         try:
             got = store.fetch_json("https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"name": words[:80], "count": 8}))
@@ -658,6 +698,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return {"scenario": sc, "version": version, "library": app.library(run)}
             case ("GET", "live", True):
                 return app.live(run)
+            case ("GET", "flown", True):
+                return app.flown(run)
             case ("GET", "version", True):
                 return {"version": app.runs.read(run)[1], "moves": app.moves.signature(app.runs.folder(run))}
             case ("GET", "library", True):
@@ -719,6 +761,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return {"places": app.places(query.get("q", ""))}
             case ("GET", "ground", False):
                 return app.ground(query)
+            case ("GET", "zone", False):
+                return app.zone(query)
             case ("GET", "lan", False):
                 return {"remote": True, "device": {"id": self.device["id"], "name": self.device["name"]}} if self.remote else app.lan_view()
             case ("POST", "lan", False) if self.remote:  # a device may only forget itself

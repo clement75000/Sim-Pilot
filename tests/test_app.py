@@ -680,6 +680,38 @@ class Served(unittest.TestCase):
             f.write(json.dumps({"t": 5, "cue": "roll"}) + "\n" + json.dumps(at(6)) + "\n")
         self.assertEqual(live(), {"cue": "roll", "n": 0, "ago": 1})
 
+    def test_the_path_flown_is_that_of_the_latest_flight(self):
+        run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
+        path = lambda: self.ask("GET", f"/api/flown/{run}")[1]["path"]
+        self.assertEqual(path(), [])
+        at = lambda t, lat: {"t": t, "phase": "route", "lat": lat, "lon": 11.2, "alt_ft": 5000.4}
+        for folder, lines in (("rehearsal", [at(1, 40)]), ("pilot", [at(1, 47), {"t": 2, "cue": "plan-end"}, at(3, 48), at(3.2, 48.1), {"t": 4, "cue": "wp-A"}, at(5, 48.2), {"t": 6, "phase": "x"}, at(7, 48.3)])):
+            os.makedirs(os.path.join(self.repo, "out", "media", run, folder))
+            log = os.path.join(self.repo, "out", "media", run, folder, "pilot.jsonl")
+            with open(log, "w") as f:
+                f.write("".join(json.dumps(line) + "\n" for line in lines) + '{"t": 9, "la')  # being written
+            os.utime(log, (time.time(), time.time() + (60 if folder == "pilot" else 0)))
+        self.assertEqual(path(), [[48, 11.2, 5000], [48.2, 11.2, 5000], [48.3, 11.2, 5000]])
+        with open(log, "a") as f:  # a flight that never ended, then another much later
+            f.write("\n" + json.dumps(at(1000, 49)) + "\n")
+        self.assertEqual(path(), [[49, 11.2, 5000]])
+
+    def test_a_time_zone_is_asked_once_for_each_place(self):
+        asked = []
+        self.app.zones.fetch = lambda lat, lon: asked.append((lat, lon)) or "Europe/Vienna"
+        for at in ("lat=47.31&lon=11.18", "lat=47.29&lon=11.22"):
+            self.assertEqual(self.ask("GET", f"/api/zone?{at}")[1], {"zone": "Europe/Vienna"})
+        self.assertEqual(asked, [(47.3, 11.2)])
+        self.assertEqual(store.Zones(self.data, None)(47.3, 11.2), "Europe/Vienna")  # kept on disk
+
+        def broken(lat, lon):
+            raise OSError("no network")
+
+        self.app.zones.fetch = broken
+        self.assertEqual(self.ask("GET", "/api/zone?lat=0&lon=0")[1], {"zone": None})
+        for at in ("lat=91&lon=0", "lat=nan&lon=0", "lat=x"):
+            self.assertEqual(self.ask("GET", f"/api/zone?{at}")[0], 422, at)
+
     def test_the_shot_list_follows_the_latest_recording(self):
         run = self.ask("POST", "/api/runs", {"name": "x"})[1]["id"]
         root = os.path.join(self.repo, "out", "media", run)

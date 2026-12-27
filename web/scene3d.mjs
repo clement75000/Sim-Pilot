@@ -17,6 +17,13 @@ function frame(ground) {
   return { x: (lon) => (near(lon) - lon0) * mLon, z: (lat) => (lat0 - lat) * M_LAT };
 }
 
+/** Lit from the north-west, as on a chart: what is shown without the sun. */
+const CHART = { up: [-0.6, 0.75, -0.6], sun: [0.5, 0.5, 0.5], shade: [0.62, 0.62, 0.62], least: -0.35 };
+const LIT = `uniform vec3 up,sun,shade,fogc;uniform float least,fog;
+  vec3 lit(vec3 c,vec3 n){return c*min(shade+sun*max(dot(normalize(n),normalize(up)),least),vec3(1.22));}
+  vec3 far(vec3 c,float d){return mix(c,fogc,1.-exp(-d*fog));}`;
+const FAR = 45000; // how far the clouds go on in a camera's picture, in metres
+
 /** A small high-winged aircraft, as large as a real one: x right, y up, z ahead, in metres. */
 function craftShape() {
   const { wingspanM: w, lengthM: l, noseM: nose } = CRAFT, tail = nose - l, v = [];
@@ -53,7 +60,13 @@ export class Scene3D {
     this.land = new Group();
     this.route = new Group();
     this.film = new Group(); // a shot: the aircraft, and its camera's path around it
-    this.world.add(this.land, this.route, this.film);
+    this.air = new Group(); // clouds
+    this.live = new Group(); // the path really flown
+    this.world.add(this.land, this.air, this.route, this.film, this.live);
+    const three = () => ({ value: new Vector3() }), one = (value) => ({ value });
+    this.lamp = { up: three(), sun: three(), shade: three(), fogc: three(), least: one(0), fog: one(0) }; // shared by all that is lit
+    this.dome = this.skyDome();
+    this.scene.add(this.dome);
     this.lens = new PerspectiveCamera(45, 16 / 9, 1, 2e5);
     this.pane = null; // the element over which the camera's own picture is drawn
     this.scene.add(this.world);
@@ -69,7 +82,9 @@ export class Scene3D {
     this.closed = true;
     this.empty(this.land);
     this.empty(this.route);
-    this.empty(this.film);
+    for (const g of [this.film, this.air, this.live]) this.empty(g);
+    this.dome.geometry.dispose();
+    this.dome.material.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
@@ -93,10 +108,100 @@ export class Scene3D {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.place();
+      this.shine(this.sunny && this.weather, false);
       this.renderer.render(this.scene, this.camera);
       this.picture();
       this.moved();
     });
+  }
+
+  // The sky -----------------------------------------------------------------------------------------
+  /**
+   * `weather`: {light, clouds: [{bottom, top, cover, density}], haze} with the light of sky.mjs, or null when the sun is not known.
+   * `sunny`: whether the whole view is shown in that light, with the clouds. A shot's own picture always is.
+   */
+  setSky(weather, sunny) {
+    this.empty(this.air);
+    this.weather = weather;
+    this.sunny = sunny;
+    for (const c of weather && this.ground ? weather.clouds : []) {
+      const { xs, zs } = this.ground, n = 8, cell = clamp((c.top - c.bottom) * 2.5, 900, 3500), at = 0.5 + 0.13 * Math.log(clamp(c.cover, 0.01, 0.985) / (1 - clamp(c.cover, 0.01, 0.985))) * -0.62;
+      for (let i = 0; i < n; i++) {
+        const h = (i + 0.5) / n, y = c.bottom + (c.top - c.bottom) * h, g = new BufferGeometry(), R = 4 * FAR;
+        g.setAttribute('position', new BufferAttribute(new Float32Array([-R, y, -R, R, y, -R, R, y, R, -R, y, R]), 3));
+        g.setIndex([0, 2, 1, 0, 3, 2]);
+        const uniforms = { ...this.lamp, edge: this.edge ??= { value: 0 }, seen: this.seen ??= { value: 1 }, box: { value: [xs[0], zs.at(-1), xs.at(-1), zs[0]] }, mid: this.mid ??= { value: new Vector3() },
+          cell: { value: cell }, at: { value: at + 0.13 * Math.pow(Math.abs(h - 0.3) * 1.4, 2) }, h: { value: h }, thick: { value: 0.5 * Math.min(1, c.density) }, grey: { value: 1 - 0.4 * c.cover * c.cover } };
+        const m = new Mesh(g, new ShaderMaterial({ uniforms, side: DoubleSide, transparent: true, depthWrite: false,
+          vertexShader: 'varying vec2 vP;varying float vD;void main(){vP=position.xz;vec4 e=modelViewMatrix*vec4(position,1.);vD=length(e.xyz);gl_Position=projectionMatrix*e;}',
+          fragmentShader: `varying vec2 vP;varying float vD;uniform vec4 box;uniform vec3 mid;uniform float edge,seen,cell,at,h,thick,grey;${LIT}
+            float r(vec2 p){p=mod(p,289.);return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+            float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(r(i),r(i+vec2(1,0)),f.x),mix(r(i+vec2(0,1)),r(i+vec2(1,1)),f.x),f.y);}
+            void main(){float k;if(edge>.5){if(vP.x<box.x||vP.y<box.y||vP.x>box.z||vP.y>box.w)discard;k=1.;}else k=1.-smoothstep(${(FAR * 0.5).toFixed(1)},${FAR.toFixed(1)},distance(vP,mid.xz));
+            vec2 p=vP/cell+40.;float v=n(p)*.5+n(p*2.1+7.)*.27+n(p*4.3+3.)*.15+n(p*9.1)*.08;
+            float a=smoothstep(at,at+.09,v)*thick*seen*k;if(a<.004)discard;
+            vec3 c=vec3(1.)*(shade*(1.1+.35*h)+sun*(.3+.5*h)*.6)*mix(grey,1.,h);gl_FragColor=vec4(min(far(c,vD),vec3(1.)),a);}` }));
+        m.high = y;
+        m.renderOrder = 1; // under the route, which is always seen
+        m.frustumCulled = false;
+        this.air.add(m);
+      }
+    }
+    this.draw();
+  }
+
+  /** Sets the light for what is drawn next: the sun's, or the chart's. `real` is for a camera's picture. */
+  shine(weather, real) {
+    const l = weather?.light ?? CHART, u = this.lamp;
+    u.up.value.set(...l.up);
+    u.sun.value.set(...(weather && !real ? l.sun.map((v) => v * 0.75) : l.sun)); // the colours of the heights stay clear
+    u.shade.value.set(...(weather && !real ? l.shade.map((v) => Math.max(v, 0.42)) : l.shade)); // the route's ground can be read at night too
+    u.least.value = weather ? 0 : CHART.least;
+    u.fog.value = weather && real ? clamp(weather.haze ?? 1, 0.3, 20) / 70000 : 0;
+    if (weather) u.fogc.value.set(...l.rim);
+    this.air.visible = !!weather;
+    this.dome.visible = !!weather && real;
+    if (!weather) return;
+    if (this.edge) { this.edge.value = real ? 0 : 1; this.seen.value = real ? 1 : 0.55 - 0.3 * Math.max(0, ...weather.clouds.map((c) => c.cover)) ** 2; }
+    if (real) { this.mid?.value.copy(this.lens.position); const d = this.dome.material.uniforms; d.top.value.set(...l.top); d.shine.value.set(...l.shine); }
+    const eye = real ? this.lens.position.y : this.camera.position.y / this.world.scale.y; // the farthest cloud first
+    for (const m of this.air.children) m.renderOrder = 1 + 0.9 / (1 + Math.abs(m.high - eye) / 1000);
+  }
+
+  skyDome() {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1]), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2]);
+    const m = new Mesh(g, new ShaderMaterial({ side: DoubleSide, depthWrite: false, depthTest: false, uniforms: { up: this.lamp.up, fogc: this.lamp.fogc, top: { value: new Vector3() }, shine: { value: new Vector3() } },
+      vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position*100.,1.);}',
+      fragmentShader: `varying vec3 vP;uniform vec3 up,fogc,top,shine;void main(){vec3 d=normalize(vP);float m=max(dot(d,normalize(up)),0.);
+        vec3 c=mix(fogc,top,pow(clamp(d.y*1.4,0.,1.),.6))+shine*(pow(m,12.)*.16+pow(m,400.)*.35);if(d.y>-.01)c=mix(c,vec3(1.,.98,.92),smoothstep(.99985,.99993,m)*step(.01,shine.x));gl_FragColor=vec4(min(c,vec3(1.)),1.);}` }));
+    m.renderOrder = -1;
+    m.frustumCulled = false;
+    m.visible = false;
+    return m;
+  }
+
+  // The aircraft now, and the path it flew ----------------------------------------------------------
+  /** `path`: [[lat, lon, alt_ft]], the last one where the aircraft is while `flying`. */
+  setFlown(path, flying, colors) {
+    this.empty(this.live);
+    const f = this.at, pts = path.map(([lat, lon, alt]) => { const x = f.x(lon), z = f.z(lat); return [x, Math.max(alt / FT, this.heightAt(x, z) + 5), z]; });
+    if (pts.length > 1) this.line(pts, colors.ink, 3, false, 2, this.live);
+    const was = this.plane;
+    this.plane = flying && pts.length ? new Vector3(...pts.at(-1)) : null;
+    if (this.following && this.plane && was) { this.look.x += this.plane.x - was.x; this.look.y += (this.plane.y - was.y) * this.world.scale.y; this.look.z += this.plane.z - was.z; }
+    this.draw();
+  }
+
+  follow(on) {
+    this.following = on;
+    if (!on || !this.plane) return;
+    this.left = 0;
+    this.atShot = false;
+    this.turned = true;
+    Object.assign(this.look, { x: this.plane.x, y: this.plane.y * this.world.scale.y, z: this.plane.z, el: 28, dist: 6000 });
+    this.draw();
   }
 
   // A shot ------------------------------------------------------------------------------------------
@@ -106,12 +211,13 @@ export class Scene3D {
     this.view = null;
     this.shot = film && this.path?.length ? { ...film, path: this.path, ground: (x, z) => this.heightAt(x, z) } : null;
     if (!this.shot) { this.atShot = false; return this.draw(); }
-    this.sky = new Color(colors.page);
+    this.sky = new Color(colors.page); // behind the picture while the sun is not known
     this.ways = cameraLines(this.shot).map((l) => l.map(([x, y, z]) => [-x, y, z])); // three.js has x on the other side
     for (const l of this.ways) this.line(l, colors.ink, 4, false, 5, this.film);
     this.craft = new Mesh(craftShape(), new ShaderMaterial({ side: DoubleSide,
+      uniforms: this.lamp,
       vertexShader: 'varying vec3 vN;void main(){vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'varying vec3 vN;void main(){float l=dot(normalize(vN),normalize(vec3(-.6,.75,-.6)));gl_FragColor=vec4(vec3(.95,.96,.97)*clamp(.76+.3*l,.45,1.),1.);}' }));
+      fragmentShader: `varying vec3 vN;${LIT}void main(){gl_FragColor=vec4(lit(vec3(.93,.94,.95),vN),1.);}` }));
     this.film.add(this.craft);
     this.moment(this.u ?? 0);
   }
@@ -142,7 +248,9 @@ export class Scene3D {
     this.lens.lookAt(...this.view.to);
     this.lens.updateProjectionMatrix();
     const lines = this.film.children.filter((o) => o !== this.craft);
-    for (const o of [this.route, ...lines]) o.visible = false;
+    for (const o of [this.route, this.live, ...lines]) o.visible = false;
+    this.shine(this.weather, true);
+    this.dome.position.copy(this.lens.position);
     this.craft.visible = !this.view.inside;
     this.world.scale.y = 1;
     r.setScissorTest(true);
@@ -155,7 +263,7 @@ export class Scene3D {
     r.setScissorTest(false);
     this.world.scale.y = tall;
     this.craft.visible = true;
-    for (const o of [this.route, ...lines]) o.visible = true;
+    for (const o of [this.route, this.live, ...lines]) o.visible = true;
   }
 
   /** Close to the aircraft and its camera, a little from behind. `left`: the pixels at the left edge that are covered. */
@@ -191,15 +299,15 @@ export class Scene3D {
     g.computeVertexNormals();
     this.land.add(new Mesh(g, new ShaderMaterial({
       side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-      uniforms: { low: { value: new Color(colors.low) }, mid: { value: new Color(colors.mid) }, high: { value: new Color(colors.high) }, ink: { value: new Color(colors.ink) },
+      uniforms: { ...this.lamp, low: { value: new Color(colors.low) }, mid: { value: new Color(colors.mid) }, high: { value: new Color(colors.high) }, ink: { value: new Color(colors.ink) },
         a: { value: hi - lo > 180 ? lo + (hi - lo) * 0.35 : 1e9 }, b: { value: hi - lo > 180 ? lo + (hi - lo) * 0.7 : 1e9 }, gap: { value: contour(hi - lo) } },
-      vertexShader: 'varying float vY;varying vec3 vN;void main(){vY=position.y;vN=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      // Green, ochre and brown as on the timeline, lit from the north-west as on a chart, with contour lines.
-      fragmentShader: `varying float vY;varying vec3 vN;uniform vec3 low,mid,high,ink;uniform float a,b,gap;
+      vertexShader: 'varying float vY,vD;varying vec3 vN;void main(){vY=position.y;vN=normal;vec4 e=modelViewMatrix*vec4(position,1.);vD=length(e.xyz);gl_Position=projectionMatrix*e;}',
+      // Green, ochre and brown as on the timeline, with contour lines.
+      fragmentShader: `varying float vY,vD;varying vec3 vN;${LIT}uniform vec3 low,mid,high,ink;uniform float a,b,gap;
         void main(){float w=(b-a)*.12;vec3 c=mix(mix(low,mid,smoothstep(a-w,a+w,vY)),high,smoothstep(b-w,b+w,vY));
-        float l=dot(normalize(vN),normalize(vec3(-.6,.75,-.6)));c*=clamp(.62+.5*l,.45,1.08);
+        c=lit(c,vN);
         float s=vY/gap,d=fwidth(s),k=abs(fract(s-.5)-.5)/max(d,1e-5);c=mix(c,ink,(1.-smoothstep(.4,1.3,k))*.28*(1.-smoothstep(.25,.6,d)));
-        gl_FragColor=vec4(c,1.);}` })));
+        gl_FragColor=vec4(far(c,vD),1.);}` })));
     // The cut edges, down to one level, so that it reads as a piece of ground.
     const base = lo - Math.max(60, (hi - lo) * 0.06), wall = [], skirt = [];
     const rim = [...xs.map((_, c) => [0, c]), ...zs.map((_, r) => [r, cols - 1]), ...xs.map((_, c) => [rows - 1, cols - 1 - c]), ...zs.map((_, r) => [rows - 1 - r, 0])];
@@ -270,7 +378,7 @@ export class Scene3D {
     Object.assign(this.look, { x: here.x, y: here.y * this.world.scale.y, z: here.z, el: 16, dist: 5000 });
     if (a.x !== b.x || a.z !== b.z) this.look.az = (Math.atan2(b.x - a.x, a.z - b.z) / RAD + 360) % 360;
     this.turned = true;
-    this.atShot = false;
+    this.atShot = this.following = false;
     this.draw();
   }
 
@@ -288,7 +396,7 @@ export class Scene3D {
     for (const behind of [true, false]) {
       const g = new LineGeometry();
       g.setPositions(points.flat());
-      const m = new LineMaterial({ color: new Color(color), linewidth: width, transparent: behind, opacity: behind ? 0.4 : 1, depthTest: !behind, depthWrite: !behind, dashed, dashSize: span / (order ? 14 : 5), gapSize: span / (order ? 20 : 8) });
+      const m = new LineMaterial({ color: new Color(color), linewidth: width, transparent: true, opacity: behind ? 0.4 : 1, depthTest: !behind, depthWrite: !behind, dashed, dashSize: span / (order ? 14 : 5), gapSize: span / (order ? 20 : 8) });
       const l = new Line2(g, m);
       if (dashed) l.computeLineDistances();
       l.renderOrder = order + (behind ? 2 : 4);
@@ -316,7 +424,7 @@ export class Scene3D {
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
     for (const o of this.route.children) if (o.curtain) o.visible = !this.atShot;
-    for (const o of [...this.route.children, ...this.film.children]) o.material.resolution?.set(this.w, this.h);
+    for (const o of [...this.route.children, ...this.film.children, ...this.live.children]) o.material.resolution?.set(this.w, this.h);
   }
 
   /** Where places are on the canvas now, in pixels; null behind the camera. */
@@ -349,7 +457,7 @@ export class Scene3D {
     let a = least, b = 5e7; // the nearest distance that shows it all
     for (let i = 0; i < 24; i++) { const mid = Math.sqrt(a * b); this.look.dist = mid; if (inside()) b = mid; else a = mid; }
     this.look.dist = b;
-    this.turned = this.atShot = false;
+    this.turned = this.atShot = this.following = false;
     this.draw();
   }
 
@@ -362,6 +470,7 @@ export class Scene3D {
 
   /** Slides the ground by this many pixels. */
   slide(dx, dy) {
+    this.following = false;
     this.turned = true;
     const m = (2 * this.look.dist * Math.tan((this.camera.fov / 2) * RAD)) / this.h, az = this.look.az * RAD, far = (dy * m) / Math.max(Math.sin(this.look.el * RAD), 0.35);
     this.look.x += -dx * m * Math.cos(az) + far * Math.sin(az);

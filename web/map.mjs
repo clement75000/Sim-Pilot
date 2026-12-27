@@ -28,7 +28,7 @@ export function placeNames(items, taken = []) {
     return { x: m.x + spot[0], y: m.y + spot[1], anchor: spot[2] };
   });
 }
-const PLANE = 'M0-14l2 3v7l11 6v3l-11-3v7l4 3v2l-6-1-6 1v-2l4-3v-7l-11 3v-3l11-6v-7z';
+export const PLANE = 'M0-14l2 3v7l11 6v3l-11-3v7l4 3v2l-6-1-6 1v-2l4-3v-7l-11 3v-3l11-6v-7z';
 
 const remembered = () => { try { return localStorage.getItem('map') in LAYERS ? localStorage.getItem('map') : 'terrain'; } catch { return 'terrain'; } };
 
