@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers as h
-from simpilot import claude, ideas, plan, publish, server, skill, sounds, store
+from simpilot import claude, ideas, kitfile, plan, publish, server, skill, sounds, store
 
 
 class Planning(unittest.TestCase):
@@ -136,7 +136,7 @@ class Planning(unittest.TestCase):
 
 
 class Publishing(unittest.TestCase):
-    """The studio skill's publish/ folder, read into pieces and fields to paste. Its files are never changed."""
+    """The studio skill's publish/ folder, read into pieces and fields to paste. Markdown is never changed."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -213,6 +213,144 @@ class Publishing(unittest.TestCase):
             open(os.path.join(self.root, n), "wb").close()
         k = publish.kit(self.root)
         self.assertEqual((k["ready"], k["loose"]), (False, ["cut-music.mp4", "final.mp4", "thumbs/t1.jpg"]))
+
+
+def studio():
+    """The studio skill beside the sim-pilot skill, or None when it has no files for videos yet."""
+    folder = os.path.join(os.path.dirname(skill.find()), "studio")
+    return folder if os.path.isdir(os.path.join(folder, "references", "publish-schema")) else None
+
+
+VIDEO = {
+    "schema": "publish/1", "id": "youtube-flight", "source": {"app": "sim-pilot", "project": "saddle"}, "kind": "video", "language": "en",
+    "video": {"file": "videos/flight.mp4", "sha256": "a" * 64, "seconds": 250, "width": 1920, "height": 1080},
+    "pictures": {"pick": "miniatures/flight-thumb-2-valley.jpg", "all": ["miniatures/flight-thumb-1-ridge.jpg", "miniatures/flight-thumb-2-valley.jpg"]},
+    "youtube": {"title": "Can it clear the saddle?", "titles": ["Can it clear the saddle?", "Over the Saddle"], "description": "The low way out.\n[LIVERY CREDIT]",
+                "tags": ["msfs 2020", "cessna"], "category": "GAMING", "madeForKids": False, "isAiGeneratedContent": False},
+    "tiktok": {"caption": "Low! #msfs"}, "posts": [{"where": "Reddit", "title": "I flew it", "text": "All of it."}],
+    "rights": {"platforms": ["youtube", "tiktok"], "credits": []}, "notes": "Post it on a Friday.", "later": {"kept": True},
+}
+
+
+class VideoFiles(unittest.TestCase):
+    """publish/<id>.json and posted.json, which Flight-Studio and Shorts-Studio share."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.folder = h.publish_kit(self.root)
+        self.put("youtube-flight.json", VIDEO)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, name, data):
+        with open(os.path.join(self.folder, name), "w", encoding="utf-8") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+
+    def get(self, name):
+        with open(os.path.join(self.folder, name), encoding="utf-8") as f:
+            return f.read() if name.endswith(".md") else json.load(f)
+
+    def piece(self, name="youtube-flight.md"):
+        return next(p for p in publish.kit(self.root)["pieces"] if p["id"] == name)
+
+    @unittest.skipUnless(studio(), "the skill found has no publish-schema yet")
+    def test_the_skills_own_examples(self):
+        examples = os.path.join(studio(), "references", "publish-schema", "examples")
+        for kind in ("good", "bad"):
+            names = os.listdir(os.path.join(examples, kind))
+            self.assertTrue(names)
+            for n in names:
+                x = kitfile.load(os.path.join(examples, kind, n))
+                with self.subTest(n):
+                    self.assertEqual(kitfile.fault(x, x["id"]) is None, kind == "good", kitfile.fault(x, x["id"]))
+
+    def test_odd_files_are_refused_and_never_raise(self):
+        self.assertIsNone(kitfile.fault(VIDEO, "youtube-flight"))
+        self.assertIsNotNone(kitfile.fault(VIDEO, "youtube-other"))
+        for k in VIDEO:
+            for bad in (None, 1, "x", [], {}, [1], [{}], {"all": 3, "pick": 1, "titles": [[]], "platforms": [{}], "credits": [1]}):
+                if k not in ("later", "notes", "language", "posts"):
+                    with self.subTest(f"{k}: {bad}"):
+                        self.assertIsNotNone(kitfile.fault({**VIDEO, k: bad}, "youtube-flight"))
+        for x in (None, [], "x", 1):
+            self.assertIsNotNone(kitfile.fault(x, "youtube-flight"))
+
+    def test_a_piece_from_its_file(self):
+        p = self.piece()
+        f = {(s["platform"], x["label"]): x for s in p["sections"] for x in s["fields"]}
+        self.assertEqual((p["title"], p["video"], p["pictures"][0]), ("Can it clear the saddle?", "videos/flight.mp4", "miniatures/flight-thumb-2-valley.jpg"))
+        self.assertEqual(p["places"], ["YouTube", "TikTok", "Reddit"])
+        self.assertEqual([o["best"] for o in f[("YouTube", "Title")]["options"]], [True, False])
+        self.assertEqual((f[("YouTube", "Tags")]["text"], f[("YouTube", "Tags")]["limit"]), ("msfs 2020, cessna", 500))
+        self.assertEqual((f[("TikTok", "Caption")]["text"], f[("Reddit", "Title")]["text"], f[("Reddit", "Body")]["text"]), ("Low! #msfs", "I flew it", "All of it."))
+        self.assertIn("Post it on a Friday.", p["sections"][0]["notes"])
+        self.assertIn({"name": "[LIVERY CREDIT]", "files": ["README.md", "youtube-flight.md"]}, publish.kit(self.root)["placeholders"])
+        self.assertNotIn("saves", self.piece("short-s1-saddle.md"))  # an older kit's piece, from Markdown alone
+        os.remove(os.path.join(self.folder, "youtube-flight.md"))
+        self.assertEqual(self.piece()["file"], "publish/youtube-flight.json")
+
+    def test_a_file_with_a_mistake_shows_the_text_and_says_so(self):
+        self.put("youtube-flight.json", {**VIDEO, "schema": "publish/2"})
+        p = self.piece()
+        self.assertEqual(p["title"], "YouTube: the flight")
+        self.assertIn("youtube-flight.json can't be used", p["fault"])
+        os.remove(os.path.join(self.folder, "youtube-flight.md"))
+        self.put("youtube-flight.json", "{")
+        self.assertIn("not valid JSON", self.piece()["fault"])
+
+    def test_a_choice_goes_into_the_file(self):
+        hand = self.get("youtube-flight.md")
+        self.assertTrue(kitfile.choose(self.folder, "youtube-flight", title="Over the Saddle"))
+        self.assertTrue(kitfile.choose(self.folder, "youtube-flight", picture="miniatures/flight-thumb-1-ridge.jpg"))
+        x = self.get("youtube-flight.json")
+        self.assertEqual((x["youtube"]["title"], x["youtube"]["titles"][0]), ("Over the Saddle", "Can it clear the saddle?"))
+        self.assertEqual((x["pictures"]["pick"], x["later"]), ("miniatures/flight-thumb-1-ridge.jpg", {"kept": True}))
+        self.assertEqual(self.get("youtube-flight.md"), hand)  # written by hand: never replaced
+        p = self.piece()
+        self.assertEqual((p["pictures"][0], p["sections"][1]["fields"][0]["chosen"]), ("miniatures/flight-thumb-1-ridge.jpg", 1))
+        for bad in ({"title": "Another"}, {"picture": "miniatures/none.jpg"}, {"picture": "../x.jpg"}):
+            self.assertFalse(kitfile.choose(self.folder, "youtube-flight", **bad))
+        self.assertFalse(kitfile.choose(self.folder, "../youtube-flight", title="Over the Saddle"))
+        self.assertFalse(kitfile.choose(self.folder, "short-s1-saddle", title="x"))
+
+    @unittest.skipUnless(studio() and kitfile.shutil.which("node"), "needs Node.js and a skill with publish-json.mjs")
+    def test_the_text_is_made_again_by_the_skill(self):
+        os.remove(os.path.join(self.folder, "youtube-flight.md"))
+        kitfile.choose(self.folder, "youtube-flight", title="Over the Saddle")
+        self.assertTrue(self.get("youtube-flight.md").startswith("# YouTube: Over the Saddle"))
+        kitfile.choose(self.folder, "youtube-flight", title="Can it clear the saddle?")
+        self.assertTrue(self.get("youtube-flight.md").startswith("# YouTube: Can it clear the saddle?"))
+
+    def test_ticks_are_shared_and_old_ones_move(self):
+        desk = publish.Publishing(os.path.join(self.root, "data"))
+        desk.posted = {"run": {"youtube-flight.md|TikTok": {"at": 1000.5, "link": "not a link"}, "short-s1-saddle.md|YouTube Shorts": {"at": 2000, "link": ""},
+                               "social.md#reddit|r/flightsim": {"at": 3000, "link": ""}, "README|Read": {"at": 4000, "link": ""}}}
+        other = {"short-else": {"youtube": {"at": "2026-12-01T10:00:00+01:00", "url": "https://youtu.be/e", "of": "1"}, "vimeo": {"at": "2026-12-01T10:00:00Z"}}}
+        self.put("posted.json", {"schema": "posted/1", "posted": other, "later": 1})
+        before = desk.of("run", self.folder)
+        self.assertEqual(before["short-else.md|YouTube Shorts"]["link"], "https://youtu.be/e")
+        self.assertEqual(len(before), 5)
+        after = desk.mark("run", "youtube-flight.md", "YouTube", True, "youtu.be/x", self.folder)
+        self.assertEqual(set(after), {*before, "youtube-flight.md|YouTube"})
+        x = self.get("posted.json")
+        self.assertEqual((x["later"], x["posted"]["short-else"]), (1, other["short-else"]))
+        self.assertEqual(x["posted"]["youtube-flight"]["youtube"]["url"], "https://youtu.be/x")
+        self.assertEqual(x["posted"]["youtube-flight"]["tiktok"], {"at": "1970-01-01T00:16:40.500Z"})
+        self.assertEqual(sorted(desk.posted["run"]), ["README|Read", "social.md#reddit|r/flightsim"])
+        # The day stays when the link changes, and what another app said of it too
+        desk.mark("run", "short-else.md", "YouTube Shorts", True, "https://youtu.be/f", self.folder)
+        self.assertEqual(self.get("posted.json")["posted"]["short-else"]["youtube"], {"at": "2026-12-01T09:00:00.000Z", "of": "1", "url": "https://youtu.be/f"})
+        self.assertNotIn("youtube-flight.md|YouTube", desk.mark("run", "youtube-flight.md", "YouTube", False, "", self.folder))
+        with self.assertRaises(store.Refused):
+            desk.mark("run", "youtube-flight.md", "YouTube", True, "javascript:alert(1)", self.folder)
+        # A file this version can't read is never written over, and no tick is lost
+        self.put("posted.json", '{"schema": "posted/2"}')
+        with self.assertRaises(store.Refused):
+            desk.mark("run", "youtube-flight.md", "YouTube", True, "", self.folder)
+        self.assertEqual(self.get("posted.json"), {"schema": "posted/2"})
+
 
 class Served(unittest.TestCase):
     def setUp(self):
@@ -580,6 +718,15 @@ class Served(unittest.TestCase):
         finally:
             again.http.server_close()
         self.assertEqual(self.ask("PUT", f"/api/publish/{run}", {"piece": "social.md#reddit", "place": "r/flightsim", "posted": False})[1]["posted"], {})
+        # A video with a file of its own keeps the title chosen, and its ticks are beside it
+        with open(os.path.join(root, "publish", "youtube-flight.json"), "w", encoding="utf-8") as f:
+            json.dump(VIDEO, f)
+        status, got, _ = self.ask("PUT", f"/api/publish/{run}", {"piece": "youtube-flight.md", "title": "Over the Saddle"})
+        self.assertEqual((status, got["pieces"][0]["title"]), (200, "Over the Saddle"))
+        self.assertEqual(self.ask("PUT", f"/api/publish/{run}", {"piece": "youtube-flight.md", "title": "Another"})[0], 409)
+        self.ask("PUT", f"/api/publish/{run}", {"piece": "youtube-flight.md", "place": "YouTube", "posted": True})
+        self.assertTrue(os.path.isfile(os.path.join(root, "publish", "posted.json")))
+        self.assertEqual(self.ask("GET", f"/api/clean/{run}")[1]["groups"][10]["files"], 1)  # not among the videos to delete
         self.assertEqual(self.ask("PUT", "/api/publish/nowhere", {"piece": "a", "place": "b", "posted": True})[0], 404)
         # Explorer opens only on a file of this flight
         self.assertEqual(self.ask("POST", f"/api/reveal/{run}", {"path": "../../../x"})[0], 404)

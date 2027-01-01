@@ -112,10 +112,14 @@ made along the way stays under **Work files**.
   into every text you copy.
 - **Read the file** opens any copy file in the app, formatted. The whole file, each section and each block to paste
   have their own Copy key.
+- **The title and the picture you choose** are kept in the video's own file, `publish/<id>.json`, and its text file is made
+  again to match (this needs Node.js). Flight-Studio reads the same file. A kit from before these files has Markdown only: there the choice
+  is for what you copy now, and isn't kept.
 - **Posted on…** keeps a tick, the date and an optional link for each place a piece is posted to. The Publish
-  tab's badge counts the places left.
+  tab's badge counts the places left. For a video on YouTube, TikTok, Instagram and Facebook, they are in `publish/posted.json`,
+  which the other apps read too.
 
-The app never changes the copy files, and it uploads nothing: you post.
+The app changes nothing else in the kit, and it uploads nothing: you post.
 
 ## Free up space, start again
 

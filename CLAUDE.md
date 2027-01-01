@@ -16,6 +16,8 @@ A local web app over the sim-pilot skill of `clement75000/Claude-Skills`. Start 
   - `tryout.py` plays a new take in the simulator with the skill's `director.py` (`tryout_job.py` lets it be stopped);
     `pack.py` sends it to Shot Director's pack as a pull request, from a worktree of its own.
   - `publish.py` reads a flight's `publish/` kit into pieces and fields to paste, and keeps what is filled in and posted.
+    `kitfile.py` has the two files the apps share: `publish/<id>.json`, one video with the chosen title and picture, and
+    `publish/posted.json`. The studio skill owns both formats: when they change, change it too. Its examples are the tests.
   - `sounds.py` lists and serves the sounds the user downloaded (`in/media`, never committed), through the skill's own `sounds.py`.
   - `lan.py` pairs other devices on the local network (off by default); only the computer manages them.
 - `hangar.json`, `packaging/build.py`: how Hangar (`clement75000/Hangar`, private) installs, starts and pairs the app, and the

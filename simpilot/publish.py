@@ -1,14 +1,14 @@
 """What a flight hands over to post: the studio skill's publish/ folder, read into pieces and fields to paste.
 
-The skill writes one copy file per media (youtube-<slug>.md, short-<slug>.md, social.md, ...) beside videos/ and
-miniatures/, and README.md as the index. This reads them as they are and never changes them. Odd files never raise:
-what can't be read as fields stays as notes.
+The skill writes one file per video to post (youtube-<slug>.json, short-<slug>.json, see kitfile.py) with a .md made from it to
+read, other copy as Markdown (social.md, ...) beside videos/ and miniatures/, and README.md as the index. A kit from before the
+.json files has the .md files only. Odd files never raise: what can't be read as fields stays as notes.
 """
 import os
 import re
 import textwrap
 
-from . import store
+from . import kitfile, store
 
 VIDEO = (".mp4", ".mov", ".webm")
 PICTURE = (".jpg", ".jpeg", ".png", ".webp")
@@ -219,6 +219,33 @@ def piece(folder, name, text):
             "pictures": pictures(folder, kind, slug, name[:-3].lower(), text), "sections": secs}
 
 
+def described(folder, x):
+    """A piece from the file of one video, whose fields need no guessing."""
+    stem, y, pics = x["id"], x["youtube"], x["pictures"]
+    kind, slug = kind_of(stem + ".md")
+    here, yes = kitfile.youtube(stem), lambda b: "yes" if b else "no"
+    titles = list(dict.fromkeys([*y["titles"], y["title"]]))
+    options = [{"text": t, "best": i == 0, "count": len(t)} for i, t in enumerate(titles)]
+    names = {"youtube": "YouTube", **kitfile.CAPTIONS}
+    about = [f"- **Settings:** category {y['category'].replace('_', ' ').capitalize()}; made for kids: {yes(y['madeForKids'])}; "
+             f"altered or synthetic content: {yes(y['isAiGeneratedContent'])}",
+             f"- **May be posted on:** {', '.join(names[p] for p in x['rights']['platforms'])}"]
+    secs = [("", None, [], "\n".join(about) + ("\n\n" + x["notes"].strip() if x.get("notes", "").strip() else "")),
+            (here, here, [field("Title", y["title"], here, options=options, chosen=titles.index(y["title"])), field("Description", y["description"], here)]
+             + ([field("Tags", ", ".join(y["tags"]), here)] if y["tags"] else []), "")]
+    secs += [(f"{name} caption", name, [field("Caption", x[k]["caption"], name)], "") for k, name in kitfile.CAPTIONS.items() if k in x]
+    for p in x.get("posts", []):
+        where = platform(p["where"], p["where"])
+        secs.append((p["where"], where, ([field("Title", p["title"], where)] if "title" in p else []) + [field(CALLED.get(where, "Post"), p["text"], where)], ""))
+    found = [p for p in pictures(folder, kind, slug, stem, "") if p not in pics["all"]]  # made since, by another app
+    there = lambda p: os.path.isfile(os.path.join(folder, p))
+    mine = [p for p in dict.fromkeys([pics["pick"], *pics["all"]]) if p and there(p)]
+    sections_ = [{"name": n, "level": 2, "platform": w, "fields": f, "notes": notes} for n, w, f, notes in secs]
+    return {"id": stem + ".md", "file": f"publish/{stem}.md" if there(stem + ".md") else f"publish/{stem}.json", "kind": kind, "slug": slug, "title": y["title"],
+            "video": x["video"]["file"] if there(x["video"]["file"]) else None, "pictures": mine + found, "sections": sections_,
+            "places": list(dict.fromkeys(w for _, w, f, _ in secs if f)), "saves": True}
+
+
 def where_posted(p):
     """The places a piece is posted to, each one ticked on its own."""
     if p["kind"] == "youtube" or p["kind"] == "highlight":
@@ -268,40 +295,64 @@ def loose(root):
     return sorted(found)[:40]
 
 
+def _strings(v):
+    """Every text in a file, to look for placeholders in."""
+    if isinstance(v, str):
+        yield v
+    for x in v.values() if isinstance(v, dict) else v if isinstance(v, list) else ():
+        yield from _strings(x)
+
+
 def kit(root):
     """Everything to post for one flight, from its publish/ folder."""
     folder = os.path.join(root, "publish")
-    names = sorted(n for n in _list(folder) if n.lower().endswith(".md") and os.path.isfile(os.path.join(folder, n)))
+    have = [n for n in _list(folder) if os.path.isfile(os.path.join(folder, n))]
+    names = sorted({n for n in have if n.lower().endswith(".md")} | {n[:-5] + ".md" for n in have if n.endswith(".json") and kitfile.ID.fullmatch(n[:-5])})
     pieces, holes, index = [], {}, {"before": [], "order": [], "notes": []}
     for name in names:
+        x, fault = kitfile.read(folder, name[:-3])
         try:
             with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
                 text = f.read(2_000_000)
         except OSError:
-            continue
+            if not x and not fault:
+                continue
+            text = ""
+        if x:
+            text = "\n".join(_strings(x))
         for h in HOLE.findall(text):
             if re.search(r"[A-Z]{2}", h):
                 holes.setdefault(f"[{h}]", []).append(name)
         if name.lower() == "readme.md":
             index = readme(text)
             continue
+        if x:
+            pieces.append(described(folder, x))
+            continue
         p = piece(folder, name, text)
+        if fault:
+            p["fault"] = (f"{name[:-3]}.json can't be used: {fault}. " + ("Its text file is shown instead. " if p["sections"] else "")
+                          + "Ask Claude to correct it and run the studio skill's publish check.")
         if p["kind"] == "social":  # Reddit is posted on its own, the rest together
             red = [s for s in p["sections"] if s["platform"] == "Reddit"]
             if red:
                 pieces.append({**p, "id": f"{name}#reddit", "kind": "reddit", "title": "Reddit", "sections": red})
                 p = {**p, "title": "Other social", "sections": [s for s in p["sections"] if s["platform"] != "Reddit"]}
-        if p["sections"]:
+        if p["sections"] or fault:
             pieces.append(p)
     pieces.sort(key=lambda p: (ORDER.get(p["kind"], 9), p["file"]))
     for p in pieces:
-        p["places"] = where_posted(p)
+        p.setdefault("places", where_posted(p))
     return {"ready": bool(pieces), "folder": "publish", "readme": index, "pieces": pieces,
             "placeholders": [{"name": k, "files": sorted(set(v))} for k, v in holes.items()], "loose": [] if pieces else loose(root)}
 
 
 class Publishing:
-    """What the user filled in for the placeholders (the same for every flight), and what is posted where."""
+    """What the user filled in for the placeholders (the same for every flight), and what is posted where.
+
+    A video's ticks are in the flight's publish/posted.json, which the other apps read too. The rest (Reddit, a page, a thing
+    to do before posting) is the app's own. Ticks from before posted.json are read from there, and move with the next one.
+    """
 
     def __init__(self, folder):
         self.path, self.lock = os.path.join(folder, "publishing.json"), store.threading.Lock()
@@ -330,18 +381,39 @@ class Publishing:
             self.save()
             return dict(self.values)
 
-    def mark(self, run, piece, place, posted, link="", at=None):
+    def mark(self, run, piece, place, posted, link="", folder=None):
+        """`folder`: the flight's publish/."""
+        piece, place, link = str(piece)[:200], str(place)[:100], str(link or "")[:500]
+        key, shared = f"{piece}|{place}", folder and os.path.isdir(folder)
         with self.lock:
-            mine = self.posted.setdefault(run, {})
-            key = f"{str(piece)[:200]}|{str(place)[:100]}"
-            if posted:
-                mine[key] = {"at": (mine.get(key) or {}).get("at") or at or store.time.time(), "link": str(link or "")[:500]}
+            had = self._of(run, folder).get(key) or {}
+            tick = {"at": had.get("at") or store.time.time(), "link": link} if posted else None
+            mine = self.posted.get(run, {})
+            move = {site: (k, m) for k, m in mine.items() if k != key and shared and (site := kitfile.site_of(*k.split("|", 1)))}
+            site = kitfile.site_of(piece, place) if shared else None
+            if site:
+                if tick:
+                    tick["link"] = kitfile.address(link)
+                there = kitfile.posted(folder)
+                # Old ticks go along, except where posted.json has said something since. Theirs may be any text as a link.
+                old = {s: {"at": m["at"], "link": m["link"] if re.match(r"https?://[^\s/]", m.get("link") or "") else ""}
+                       for s, (k, m) in move.items() if k not in there}
+                kitfile.mark(folder, {**old, site: tick})
+                for k in [key, *(k for k, _ in move.values())]:
+                    mine.pop(k, None)
+            elif tick:
+                mine = self.posted.setdefault(run, mine)
+                mine[key] = tick
             else:
                 mine.pop(key, None)
             if not mine:
                 self.posted.pop(run, None)
             self.save()
-            return dict(self.posted.get(run, {}))
+            return self._of(run, folder)
 
-    def of(self, run):
-        return dict(self.posted.get(run, {}))
+    def _of(self, run, folder):
+        return {**self.posted.get(run, {}), **(kitfile.posted(folder) if folder else {})}
+
+    def of(self, run, folder=None):
+        with self.lock:
+            return self._of(run, folder)
