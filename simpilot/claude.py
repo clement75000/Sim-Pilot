@@ -31,11 +31,13 @@ STEPS = {
     "review": "Do step 7 of a run: review what was filmed, with contact sheets, and film the bad phases again, 3 tries at most.",
     "cut": "First settle the sounds, step 7b of a run: match what is in `in/media` to the scenario's `sounds`. If one is still missing, or its "
            "licence is not said, end your turn and ask: the user adds it in the Sounds tab, or does without it. Then do step 8 of a run with the "
-           "studio skill: the 16:9 video, at least two Shorts, thumbnails and copy. The music and the effects are mixed in later.",
+           "studio skill: the 16:9 video, at least two Shorts, thumbnails and copy. In publish/, `source.app` of each video's "
+           "`.json` is `sim-pilot`. The music and the effects are mixed in later.",
     "music": "Do step 9 of a run with the music skill. The music in the scenario's `sounds` that the user downloaded is their pick: fit it to every "
              "cut, make no samples, and mix the effects in. Ask first about any sound still missing. Only when the music is skipped or was never "
              "asked for: if no sample was approved yet, make the samples, name their files, and ask which one the user picks. Never pick for "
-             "them. The effects are mixed in all the same.",
+             "them. The effects are mixed in all the same. Then copy each new final into publish/ and bring its `.json` up to date "
+             "as the studio skill's publish check asks. Keep the title and the picture it has: the user may have chosen them.",
     "finish": "Do steps 10 and 11 of a run: remember the scenario, restore the user's flight, write the lessons, and the take pack.",
 }
 # A cost limit ends Claude Code at once. That is never done while an aircraft may be flying.

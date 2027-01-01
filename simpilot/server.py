@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.parse
 
-from . import claude, ideas, lan, pack, plan, publish, skill, sounds, store, takes, tryout
+from . import claude, ideas, kitfile, lan, pack, plan, publish, skill, sounds, store, takes, tryout
 from .store import Refused
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -277,7 +277,18 @@ class App:
     # What a run hands over to post ---------------------------------------------------------------------
     def kit(self, run):
         root = self.runs.folder(run)
-        return {**publish.kit(root), "values": dict(self.publishing.values), "posted": self.publishing.of(run)}
+        return {**publish.kit(root), "values": dict(self.publishing.values), "posted": self.publishing.of(run, os.path.join(root, "publish"))}
+
+    def choose(self, run, piece, title, picture):
+        """The title or the picture to post, kept in the video's own file for whatever posts it next."""
+        root = self.runs.folder(run)
+        if self.claude.running() == run:
+            raise Refused(409, "Claude is working on this flight. Your choice can be kept once it is done.")
+        text = lambda v: v if isinstance(v, str) else None
+        with self.publishing.lock:
+            if not kitfile.choose(os.path.join(root, "publish"), str(piece or "").removesuffix(".md"), text(title), text(picture)):
+                raise Refused(409, "The kit has changed. Load the page again.")
+        return self.kit(run)
 
     def reveal(self, run, path):
         """Shows a file of the run in Explorer, selected: where to drag it from into an upload page."""
@@ -735,8 +746,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 values = body.get("values") if isinstance(body.get("values"), dict) else {}
                 return {"values": app.publishing.fill(values)}
             case ("PUT", "publish", True):
-                app.runs.folder(run)
-                return {"posted": app.publishing.mark(run, body.get("piece"), body.get("place"), body.get("posted") is True, body.get("link"))}
+                if "title" in body or "picture" in body:
+                    return app.choose(run, body.get("piece"), body.get("title"), body.get("picture"))
+                folder = os.path.join(app.runs.folder(run), "publish")
+                return {"posted": app.publishing.mark(run, body.get("piece"), body.get("place"), body.get("posted") is True, body.get("link"), folder)}
             case ("GET", "sounds", True):
                 return sounds.view(app.runs.repo, app.runs.read(run)[0])
             case ("POST", "sounds", False) if self.remote:

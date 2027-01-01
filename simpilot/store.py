@@ -58,7 +58,7 @@ GROUPS = [
     ("takes", "Camera moves", "The Shot Director takes made for this flight.", True),
     ("stage", "Your own flight, saved", "Saved before filming, so that Finish can put it back in the simulator.", True),
     ("lessons", "Lessons", "What was learnt on this flight.", True),
-    ("other", "Other files", "Anything the app doesn't know.", True),
+    ("other", "Other files", "What you ticked as posted, and anything the app doesn't know.", True),
 ]
 TOP = {"raw": "raw", "segments": "edit", "edit": "edit", "edl.json": "edit", "checks": "checks", "tests": "checks", "sheets": "checks", "contact": "checks",
        "frames": "checks", "pilot": "logs", "rehearsal": "logs", "logs": "logs", "music": "music", "videos": "finals", "publish": "finals",
@@ -72,6 +72,8 @@ def group_of(top, name, is_dir):
     """The group of a file: `top` is the first part of its path in the run's folder, `name` its own name."""
     if TEMP.fullmatch(name) or top in ("__pycache__", "tmp", "temp"):
         return "temp"
+    if top == "publish" and name == "posted.json":
+        return "other"  # the videos may go to free space, but not what is known of them
     if top in TOP:
         return TOP[top]
     if not is_dir and FINAL.fullmatch(top):
